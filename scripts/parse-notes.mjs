@@ -131,6 +131,7 @@ function orientPair(a, b) {
 
   if (cjkA === 0 && cjkB === 0) return null;
   if (latinA === 0 && latinB === 0) return null;
+  if ((cjkA === 0 && latinA === 0) || (cjkB === 0 && latinB === 0)) return null;
 
   const densityA = cjkA / (cjkA + latinA);
   const densityB = cjkB / (cjkB + latinB);

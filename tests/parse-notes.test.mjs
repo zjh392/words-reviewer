@@ -88,6 +88,18 @@ test('single-line bad shapes warn instead of pairing', () => {
   assert.equal(emptySide.pairs.length, 0);
   assert.equal(emptySide.warnings[0].code, 'empty-side');
 
+  const symbolOnlyLeft = parseNoteContent('123:::你好，world');
+  assert.equal(symbolOnlyLeft.pairs.length, 0);
+  assert.equal(symbolOnlyLeft.warnings[0].code, 'same-language');
+
+  const symbolOnlyRight = parseNoteContent('===:::你好 world');
+  assert.equal(symbolOnlyRight.pairs.length, 0);
+  assert.equal(symbolOnlyRight.warnings[0].code, 'same-language');
+
+  const symbolInBlock = parseNoteContent('A one\n123\n???\n你好 world\n甲二 world');
+  assert.equal(symbolInBlock.pairs.length, 0);
+  assert.equal(symbolInBlock.warnings[0].code, 'same-language');
+
   const noSep = parseNoteContent('no separator here');
   assert.equal(noSep.pairs.length, 0);
   assert.equal(noSep.warnings[0].code, 'no-usable-sentences');
