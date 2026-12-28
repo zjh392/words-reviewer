@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="generator" content="words-reviewer">
+<title>例句横线本</title>
+<style>/*__STYLES__*/</style>
+</head>
+<body>
+<a class="skip-link" href="#notebook">跳到横线本</a>
+<div class="desk">
+  <header class="topbar" aria-label="工具栏">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">Aa</span>
+      <div class="brand-text">
+        <h1>例句横线本</h1>
+        <p class="brand-sub">中文在左，英文在右 · 一次只读一句</p>
+      </div>
+    </div>
+    <div class="toolbar">
+      <div class="cover-control" id="cover-group" role="group" aria-label="遮住哪一侧">
+        <span class="control-label">遮住</span>
+        <div class="segmented">
+          <button type="button" class="seg-btn is-active" data-cover-value="none" aria-pressed="true">不遮</button>
+          <button type="button" class="seg-btn" data-cover-value="zh" aria-pressed="false">遮中文</button>
+          <button type="button" class="seg-btn" data-cover-value="en" aria-pressed="false">遮英文</button>
+        </div>
+      </div>
+      <button type="button" id="toggle-word" class="switch" role="switch" aria-checked="false">
+        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+        <span class="switch-label">显示单词</span>
+      </button>
+      <div class="action-group">
+        <button type="button" id="btn-create" class="btn btn-primary">制作闪卡</button>
+        <button type="button" id="btn-manage" class="btn">管理闪卡</button>
+        <button type="button" id="btn-report" class="btn btn-quiet">导入报告</button>
+        <button type="button" id="btn-backup" class="btn btn-quiet">备份</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="storage-banner" class="banner" role="status" hidden></div>
+
+  <nav class="tabs" id="tabs" aria-label="分组">
+    <button type="button" id="tab-active" class="tab" role="tab" aria-selected="true" aria-controls="notebook" data-tab="active">
+      <span class="tab-name">待复习</span>
+      <span class="tab-count" id="tab-active-count"></span>
+    </button>
+    <button type="button" id="tab-proficient" class="tab" role="tab" aria-selected="false" aria-controls="notebook" data-tab="proficient">
+      <span class="tab-name">熟练</span>
+      <span class="tab-count" id="tab-proficient-count"></span>
+    </button>
+    <span class="tabs-note" id="tabs-note">遮住一侧，试着回忆另一侧</span>
+  </nav>
+
+  <main class="book-wrap">
+    <div id="notebook" class="notebook" data-cover="none" data-show-word="false" role="region" aria-label="例句横线本">
+      <div id="cover-sheet" class="cover-sheet" aria-hidden="true" hidden>
+        <div class="cover-sheet-inner"><span class="cover-label" id="cover-label"></span></div>
+      </div>
+      <div id="groups" class="groups" role="tabpanel" aria-labelledby="tab-active"></div>
+    </div>
+    <p class="book-foot">左页中文，右页英文，同一句对在同一横行 · 同一单词的例句排在一起</p>
+  </main>
+
+  <footer class="site-footer">
+    <span>所有进度只保存在此浏览器 · 换浏览器或移动文件前请先导出备份</span>
+    <span id="library-stamp"></span>
+  </footer>
+</div>
+
+<dialog id="card-dialog" class="sheet-dialog card-dialog" aria-labelledby="card-dialog-title">
+  <div class="dialog-card">
+    <header class="dialog-head">
+      <div>
+        <p class="eyebrow">闪卡管理</p>
+        <h2 id="card-dialog-title">新增 · 搜索 · 编辑 · 删除</h2>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="关闭闪卡管理">×</button>
+    </header>
+    <div class="dialog-body">
+      <section class="form-section" aria-labelledby="card-form-title">
+        <div class="section-head">
+          <h3 id="card-form-title">新增闪卡</h3>
+          <span id="card-edit-badge" class="edit-badge" hidden></span>
+        </div>
+        <form id="card-form" novalidate>
+          <div class="field">
+            <label for="card-word">单词</label>
+            <input id="card-word" name="word" type="text" autocomplete="off" spellcheck="false" placeholder="例如 abandon">
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="card-zh">中文例句</label>
+              <textarea id="card-zh" name="zh" rows="3" placeholder="例如 他们不得不放弃计划"></textarea>
+            </div>
+            <div class="field">
+              <label for="card-en">英文例句</label>
+              <textarea id="card-en" name="en" rows="3" placeholder="例如 They had to abandon the plan."></textarea>
+            </div>
+          </div>
+          <p class="field-hint">中文或英文里可以换行，整段仍算同一句对。</p>
+          <p id="card-form-error" class="form-error" role="alert" hidden></p>
+          <p id="card-form-feedback" class="form-feedback" role="status" hidden></p>
+          <div class="form-actions">
+            <button type="submit" id="card-submit" class="btn btn-primary">收进本子</button>
+            <button type="button" id="card-cancel-edit" class="btn" hidden>取消编辑</button>
+            <button type="button" id="card-clear" class="btn btn-quiet">清空表单</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="list-section" aria-labelledby="card-list-title">
+        <div class="section-head list-head">
+          <h3 id="card-list-title">已有闪卡</h3>
+          <span id="card-count" class="count-label" aria-live="polite"></span>
+        </div>
+        <div class="search-row">
+          <label class="sr-only" for="card-search">搜索闪卡</label>
+          <input id="card-search" type="search" placeholder="搜索单词、中文或英文例句" autocomplete="off" spellcheck="false">
+          <button type="button" id="card-search-clear" class="btn btn-small btn-quiet" hidden>清空搜索</button>
+        </div>
+        <div id="card-list-notice" class="list-notice" role="status" hidden>
+          <span id="card-list-notice-text"></span>
+          <button type="button" id="card-list-undo" class="btn btn-small">撤销</button>
+        </div>
+        <div id="card-list" class="card-list"></div>
+      </section>
+    </div>
+    <footer class="dialog-foot">
+      <span class="dialog-hint">导入例句的修改与删除只保存在本工具，不会改动 Obsidian。</span>
+      <button type="button" class="btn" data-close-dialog>完成</button>
+    </footer>
+  </div>
+</dialog>
+
+<dialog id="report-dialog" class="sheet-dialog report-dialog" aria-labelledby="report-dialog-title">
+  <div class="dialog-card">
+    <header class="dialog-head">
+      <div>
+        <p class="eyebrow">导入报告</p>
+        <h2 id="report-dialog-title">词库是怎么收进来的</h2>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="关闭导入报告">×</button>
+    </header>
+    <div class="dialog-body">
+      <p id="report-source" class="report-source"></p>
+      <div id="report-stats" class="stat-grid"></div>
+      <section class="warning-section" aria-labelledby="report-warning-title">
+        <div class="section-head">
+          <h3 id="report-warning-title">跳过的内容</h3>
+          <span id="report-warning-count" class="count-label"></span>
+        </div>
+        <p class="section-note">拿不准的句子宁可跳过也不乱配；修正 Obsidian 原笔记后重新生成即可。</p>
+        <div id="report-warnings" class="warning-list"></div>
+      </section>
+    </div>
+    <footer class="dialog-foot">
+      <span class="dialog-hint">报告随词库快照一起生成，只读。</span>
+      <button type="button" class="btn" data-close-dialog>知道了</button>
+    </footer>
+  </div>
+</dialog>
+
+<dialog id="backup-dialog" class="sheet-dialog backup-dialog" aria-labelledby="backup-dialog-title">
+  <div class="dialog-card">
+    <header class="dialog-head">
+      <div>
+        <p class="eyebrow">备份</p>
+        <h2 id="backup-dialog-title">把进度带在身边</h2>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="关闭备份">×</button>
+    </header>
+    <div class="dialog-body">
+      <p class="backup-lead">熟练标记、对例句的增删改、自制闪卡和阅读偏好都只保存在当前浏览器。导出备份会生成一个 JSON 文件，包含这些内容（不包含内嵌词库）。</p>
+      <div class="backup-actions">
+        <button type="button" id="backup-export" class="btn btn-primary">导出备份</button>
+        <label class="btn file-btn" for="backup-file">导入备份</label>
+        <input id="backup-file" type="file" accept=".json,application/json" class="sr-only">
+      </div>
+      <p id="backup-message" class="form-error" role="alert" hidden></p>
+      <div id="backup-warnings" class="backup-warnings" hidden></div>
+      <ul class="backup-tips">
+        <li>清除浏览器数据、更换浏览器或移动这个 HTML 文件的位置前，请先导出备份。</li>
+        <li>导入备份会整体替换当前进度、例句修改/删除、自制闪卡和偏好；导入前会再确认一次。</li>
+        <li>备份可以在不同批次生成的 HTML 之间使用；之后新增的单词不会出现在旧备份里。</li>
+      </ul>
+    </div>
+    <footer class="dialog-foot">
+      <span class="dialog-hint">备份文件只保存在你的电脑上。</span>
+      <button type="button" class="btn" data-close-dialog>关闭</button>
+    </footer>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden>
+  <span id="toast-message"></span>
+  <button type="button" id="toast-undo" class="toast-undo" hidden>撤销</button>
+</div>
+
+<script id="embedded-library" type="application/json">/*__LIBRARY__*/</script>
+<script>/*__CORE__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>
