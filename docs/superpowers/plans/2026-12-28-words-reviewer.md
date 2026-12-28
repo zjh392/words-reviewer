@@ -22,6 +22,16 @@
 - 验收基线：Windows 上 Chrome/Edge 以 `file://` 直接打开；窄屏保持左右两页可读，不承诺手机端存储。
 - 所有测试通过 `node --test` 运行；每个任务结束提交一次 git commit。
 
+## Mid-execution amendment（用户追加需求：适当的增删查改）
+
+用户在执行中要求“添加适当的增删查改功能”。以此为准扩展 Task 2/3/4/5，细则见更新后的设计稿第 5、6.4、6.5、8 节：
+
+- State 增加 `importEdits`（对导入例句的单词/中文/英文覆盖）与 `deletedImported`（本机隐藏的导入例句 ID）；内嵌词库保持只读，永不写回 Obsidian。
+- `src/core.js` 增加 `updateCard(state, library, ref, input, meta?)`、`deleteCard(state, library, ref)`、`listCards(groups, query?)`；`deleteCustomCard` 保留为 `deleteCard` 的包装；`createCustomCard` 继续负责新增。改单词按目标 `wordKey` 移组，编辑/新增都做空值与重复校验（编辑排除自身），删除清空组时清理孤立熟练标记。
+- 管理弹窗覆盖增删查改：新增/编辑共用表单（新增 `收进本子`，编辑 `保存修改` + `取消编辑`），搜索框按单词/中文/英文即时过滤（`Core.listCards`），列表显示来源/状态/中英文/编辑/删除，新增、编辑、删除均带确认或撤销并保存快照。
+- 备份增加 `importEdits`、`deletedImported`；旧备份缺少这两个字段时按空值导入并给出 warnings。
+- 无头浏览器脚本增加搜索、编辑自制与导入例句、改单词移组、删除与撤销、备份往返覆盖。
+
 ## Review Focus
 
 1. **脏笔记错配**：多行块一侧有额外说明行、空行、尾随链接或中英文行数不等时，不能悄悄错位配对或只取前几行；必须只接受清洗后严格等长且逐对语言合法的块，其余整块跳过并进入报告。
