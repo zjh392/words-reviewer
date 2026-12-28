@@ -44,7 +44,7 @@
 本仓库里的 `words-reviewer.html` 已从 `D:\Obisidian date\note` 生成：
 
 - 扫描 `.md` 10969 篇，匹配 `tags: flashcards/English` 的笔记 7365 篇（正文为空 6574 篇，正文非空 791 篇）。
-- 导入 **748 个单词 / 1628 条例句**；跳过与提醒 **53 条**（无可导入例句 38、无上下文的行 8、行数不匹配整块跳过 4、两侧语言无法判定 2、多分隔符 1）。
+- 导入 **748 个单词 / 1628 条例句**；跳过与提醒 **53 条**（无可导入例句 38、分隔符一侧为空 8、行数不匹配整块跳过 4、两侧语言无法判定 2、多分隔符 1）。
 - `nip.md`、`objective.md`、`confine.md`、`regime.md` 因中英文行数不一致被整块跳过；修好原笔记后重新生成即可。
 - `lurgy`、`tetrahedron` 的英文侧保留了无括号的中文用法说明（如“常作单数用 幽默”），可在“管理闪卡”里手动编辑。
 
@@ -76,8 +76,10 @@ npm run build -- --vault "D:\Obisidian date\note"
 ```powershell
 npm test          # 解析器、状态核心、构建的单测（Node 内置测试运行器，无第三方依赖）
 npm run check     # 校验 words-reviewer.html 是离线单文件、词库样例与清洗结果正确
-node scripts/smoke-browser.mjs   # 用本机 Chrome/Edge 无头模式跑交互冒烟（见下）
+npm run smoke     # 用本机 Chrome/Edge 无头模式跑交互冒烟（可加 -- --screenshots <目录> 保存截图）
 ```
+
+`scripts/smoke-browser.mjs` 只使用 Node 内置模块驱动本机 Chrome / Edge 的 DevTools 协议，会自动启动临时无头浏览器并清理，不会动你的日常浏览数据。它覆盖：默认状态、隐藏单词不泄露、遮中文/遮英文/不遮的可见性与几何位置、遮罩上层按钮的真实鼠标点击、熟练/移回/撤销、刷新持久化、导入报告、新增/重复拒绝/多行例句、搜索、编辑自制与导入例句、改单词移组、删除与撤销、整词组清理、备份导出/非法导入拒绝/合法导入、localStorage 不可用降级、390×844 窄屏无横向溢出、全程无外部请求与控制台错误。可用环境变量 `CHROME_PATH` 指定浏览器可执行文件。
 
 代码结构：
 
@@ -87,6 +89,13 @@ node scripts/smoke-browser.mjs   # 用本机 Chrome/Edge 无头模式跑交互�
 - `scripts/build.mjs`：把以上内容与词库快照打包为单文件 `words-reviewer.html`。
 - `scripts/check-build.mjs`：产物与真实词库样例校验。
 - `docs/superpowers/`：设计稿与实施计划。
+
+## 已验证环境与行为
+
+- 生成环境：Windows + Node 24；`npm test`（34 项）与 `npm run check` 通过。
+- 浏览器实测：本机 Chrome 与 Edge 的无头模式（`file://` 直接打开 `words-reviewer.html`）都完成了同一套 24 项交互冒烟，全部通过；页面零控制台错误、零未捕获异常、网络请求只有 `file://` 文档（无任何外部请求）。可用 `CHROME_PATH` 指定浏览器可执行文件重跑。
+- 桌面 1440×1100 与窄屏 390×844 截图检查通过：两页对齐、遮纸真实遮盖、组头按钮与单词显示位于遮纸上层、窄屏无整页横向溢出。
+- 备份提醒：进度只在当前浏览器；清理浏览器数据、换浏览器/电脑或移动 HTML 文件前，请先在“备份”里导出 JSON。
 
 ## 已知边界
 
