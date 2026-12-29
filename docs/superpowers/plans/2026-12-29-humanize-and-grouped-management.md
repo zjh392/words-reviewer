@@ -381,6 +381,41 @@ git commit -m "docs: update readme and rebuild notebook for humane UX release"
 
 ---
 
+## Addendum（用户追加：手机适配与 GitHub Pages 托管）
+
+设计依据：`docs/superpowers/specs/2026-12-29-mobile-and-github-pages-design.md`。以下 Task 5/6 接在 Task 1–4 之后执行；Task 2/3 的日志/进度等桌面行为不变。
+
+### Task 5: 手机“竖排本”、触控与全屏弹窗
+
+**Files:** `src/template.html`、`src/styles.css`、`src/app.js`、`scripts/smoke-browser.mjs`
+
+- [ ] 模板/渲染：`renderGroup` 的每个 `.cell` 内包 `<span class="cell-text">`；按当前遮罩给被遮一侧的 `.cell` 设置 `aria-hidden="true"`（桌面 `visibility: hidden` 与手机遮片都生效）；桌面 `visibility` 规则不变。
+- [ ] 样式（`@media (max-width: 720px)` 重写为竖排本）：
+  - `#cover-sheet { display: none !important; }`；`.notebook` 去掉双页中缝/整页横线，改为单页暖纸底；`.word-group` 组头触控高度约 42px、`.group-action` 最小高度 36px。
+  - `.sentence-row` 为全宽横线小卡（`flex-direction: column`、纸底、横线、圆角、轻阴影、左右 10px 外边距）；`.cell` 全宽、`min-height: 0`、`line-height: 30px`、水平 padding 后左右不再分栏；中文标准 `18px` / 英文标准 `16.5px` 基准，小档 `16px/14.5px`、大档 `20.5px/19px`，沿用 `--zh-size/--en-size` 或移动断点内覆盖。
+  - 遮罩：手机不再隐藏整个 cell（保持遮片高度可绘），改为 `.notebook[data-cover="zh"] .side-zh, .notebook[data-cover="en"] .side-en { visibility: visible; background-color: var(--cover); background-image: <斜纹>; box-shadow: inset ...; border-radius: 7px; }` 且对应 `.cell-text { visibility: hidden; }`；未被遮一侧正常显示。
+  - 触控：顶栏/页签/字号/工具/随机按钮/弹窗主要按钮 `/` 管理列表按钮在手机上最小高度 40–44px；输入框/textarea/搜索框 `font-size: 16px`；图标按钮 42px。
+  - 弹窗：≤720px 时 `dialog.sheet-dialog/report/backup` 宽高 `100vw / 100dvh`、margin 0、圆角 0；`.dialog-card` 高度 `100dvh`、`max-height: 100dvh`；`.dialog-head` / `.dialog-foot` 固定不滚，`.dialog-body` 独立滚动；头部/底部加 `env(safe-area-inset-*)`；操作按钮不挤出屏幕。
+  - 阅读工具行/顶栏在手机换行后全部位于视口内；`#btn-top` 在手机上 `bottom: calc(76px + env(safe-area-inset-bottom)); right: 12px;`。
+- [ ] 冒烟测试调整（先改测试，确认失败，再实现）：
+  - 用 390×844 与 360×780 两档检查：无横向溢出；顶栏所有按钮、页签、字号、跳转框、随机、进度均在视口内；首个 `.sentence-row` 的 `.side-zh` 顶部在上、`.side-en` 顶部在下（竖排），两者宽度均 ≥ 300px（360 档 ≥ 280px）；标准/大档字号分别生效。
+  - 遮罩（手机）：点击“遮英文”→ `.side-en .cell-text` computed `visibility === 'hidden'`、`.side-en` 的 `aria-hidden === 'true'`、背景不是透明且高度不变（保留占位）；`.side-zh .cell-text` 可见；`#cover-sheet` computed display `none`；组头按钮真实点击/`elementFromPoint` 仍可操作。切“不遮”后 `.cell-text` 恢复可见、`aria-hidden` 移除。
+  - 手机弹窗：打开管理弹窗，dialog 宽度/高度覆盖视口（±2px）；关闭按钮、搜索框、主要按钮高度 ≥ 40px；搜索 → 命中组展开 → 编辑/删除按钮可点；无横向溢出；备份弹窗同样全屏且“导出备份/导入备份/关闭”可点；关闭后回到主界面。
+  - 手机截图：`mobile-uncovered.png`、`mobile-covered-en.png`、`mobile-dialog.png` 人工查看竖排小卡、遮片、顶栏换行与全屏弹窗。
+  - 桌面 1440px 原双页/整页遮纸/既有测试全部保持通过（只在手机断点覆盖样式；模板加 `cell-text` 不改变桌面文本可见性）。
+- [ ] 构建、Chrome/Edge 冒烟通过后提交：`git add ... && git commit -m "feat: add stacked mobile notebook layout and full-screen dialogs"`。
+
+### Task 6: GitHub 仓库与 GitHub Pages 发布（需用户确认公开仓库后执行）
+
+**Files:** 新增 `.github/workflows/pages.yml`，更新 `README.md` 顶部“在线使用”，不提交任何本地库或密钥。
+
+- [ ] 写 `.github/workflows/pages.yml`：`on: push (branches: [main]) + workflow_dispatch`；`permissions: contents: read, pages: write, id-token: write`；`concurrency: { group: pages, cancel-in-progress: true }`；`build`：checkout@v4 → setup-node@v4（node-version 24）→ `npm test` → `npm run check` → `mkdir -p _site && cp words-reviewer.html _site/index.html` → configure-pages@v5 → upload-pages-artifact@v3（path `_site`）；`deploy`：deploy-pages@v4，environment `github-pages`，输出 URL。
+- [ ] 本地最终测试（先 Chrome，再 `CHROME_PATH` 指向 Edge）通过；README 顶部加 `在线使用：https://zjh392.github.io/words-reviewer/` 与离线单文件说明，更新功能/手机适配/快捷键/测试数量；提交所有改动与重建后的 `words-reviewer.html`。
+- [ ] 合并并发布：确认工作区干净 → `git switch main` → `git merge --ff-only feature/words-reviewer` → `npm test && npm run check` → `gh repo create zjh392/words-reviewer --public --description "..." --source=. --remote=origin --push`（或先 `gh repo create` 再 `git push -u origin main`）。
+- [ ] 启用 Pages：`gh api -X POST repos/zjh392/words-reviewer/pages -f build_type=workflow`（已存在则 `PUT` 更新）；若 API 不支持 workflow 类型，回退为把 `_site/index.html` 推到 `gh-pages` 分支并用 API 设 Pages 源为 `gh-pages:/`。
+- [ ] 等待并验证：`gh run list --repo zjh392/words-reviewer --limit 5` / `gh run watch` 直到 Pages workflow 成功；请求 `https://zjh392.github.io/words-reviewer/` 返回 200，HTML 含“例句横线本”和内嵌词库统计；把实际 URL、仓库 URL、workflow 结果写入最终汇报。
+- [ ] 不强制推送、不提交凭据、不把 `D:\Obisidian date\note` 原文件加入仓库；隐私检查：仓库中不含绝对库路径、`.obsidian` 配置、浏览器进度数据。
+
 ## 验收对照
 
 - [ ] 管理弹窗默认折叠，每个单词只有一组头；展开后该词全部句对集中；混合来源才标行级来源；`加一句` 预填单词。
@@ -389,3 +424,5 @@ git commit -m "docs: update readme and rebuild notebook for humane UX release"
 - [ ] 顶栏宽屏吸顶、进度条更新、跳转循环与跨页签、随机当前页签、回到顶部、三档字号持久化、快捷键及输入/弹窗屏蔽。
 - [ ] ARIA 页签/面板/notebook 焦点/live region/折叠/进度条属性正确；隐藏单词不泄露；旧备份无 `fontSize` 静默兼容。
 - [ ] `npm test`、`npm run check`、Chrome/Edge `npm run smoke` 全绿；390px 大字号无横向溢出；产物已重建并提交。
+- [ ] 手机 360/390 竖排小卡、遮片不可见/占位/aria-hidden、全屏弹窗、触控尺寸达标；桌面 1440 双页不变。
+- [ ] GitHub 公开仓库 `zjh392/words-reviewer` 已推送，Pages workflow 构建成功，`https://zjh392.github.io/words-reviewer/` 返回 200 且含完整内嵌词库；README 顶部有在线链接。
