@@ -1144,8 +1144,18 @@ dialog.sheet-dialog::backdrop {
 .field-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
   gap: 12px;
   margin-top: 12px;
+}
+
+.field-grid > .field {
+  margin-top: 0;
+}
+
+.field-grid .field textarea {
+  height: 96px;
+  min-height: 96px;
 }
 
 .field label {
@@ -2156,6 +2166,11 @@ dialog.sheet-dialog::backdrop {
 
   .field textarea {
     min-height: 84px;
+  }
+
+  .field-grid .field textarea {
+    height: 90px;
+    min-height: 90px;
   }
 
   .search-row input {

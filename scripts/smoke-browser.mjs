@@ -978,6 +978,21 @@ async function main() {
       assert.equal(snap.cardOpen, true);
       assert.equal(await evaluate('document.activeElement && document.activeElement.id'), 'card-word');
       assert.equal(await countText(), '共 748 词 · 1628 句');
+      const align = await run(() => {
+        const rect = (sel) => {
+          const r = document.querySelector(sel).getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, height: r.height };
+        };
+        return {
+          zhLabel: rect('label[for="card-zh"]'),
+          enLabel: rect('label[for="card-en"]'),
+          zh: rect('#card-zh'),
+          en: rect('#card-en'),
+        };
+      });
+      assert.ok(Math.abs(align.zhLabel.top - align.enLabel.top) <= 1, `中英文例句标签上下不齐：${JSON.stringify(align)}`);
+      assert.ok(Math.abs(align.zh.top - align.en.top) <= 1, `中英文例句输入框顶部不齐：${JSON.stringify(align)}`);
+      assert.ok(Math.abs(align.zh.bottom - align.en.bottom) <= 1, `中英文例句输入框底部不齐：${JSON.stringify(align)}`);
       const initial = await run(() => {
         const first = document.querySelector('#card-list .card-group');
         return {
