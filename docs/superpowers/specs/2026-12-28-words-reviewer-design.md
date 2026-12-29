@@ -140,7 +140,7 @@ state = {
   customCards: [{ id, word, zh, en, createdAt }], // 用户自制/新增的例句
   importEdits: { [sentenceId]: { word, zh, en, updatedAt } }, // 对导入例句的本机修改（可改单词、中文、英文）
   deletedImported: ["s:..."],                     // 在本机隐藏的导入例句 ID
-  prefs: { cover: "none" | "zh" | "en", showWord: false | true, tab: "active" | "proficient" }
+  prefs: { cover: "none" | "zh" | "en", showWord: false | true, tab: "active" | "proficient", fontSize: "small" | "standard" | "large" }
 }
 ```
 
@@ -169,7 +169,7 @@ state = {
    - 标题：笔记本名称（如“例句横线本”）。
    - 遮罩切换：`不遮` / `遮中文` / `遮英文`（三选一，`aria-pressed`）。
    - `显示单词` 开关，默认关闭。
-   - 动作：`制作闪卡`、`管理闪卡`、`导入报告`、`备份`。`制作闪卡` 与管理弹窗的新增表单聚焦；`管理闪卡` 打开同一弹窗并聚焦搜索框。
+   - 动作：`制作闪卡`、`管理闪卡`、`导入报告`、`备份`。`制作闪卡` 与管理弹窗的新增表单聚焦；`管理闪卡` 打开同一弹窗并聚焦搜索框。阅读字号三档、熟练进度、跳转/随机/回到顶部、快捷键与吸顶顶栏见 `2026-12-29-humanize-and-grouped-management-design.md`；管理弹窗按词分组、手机竖排本与 GitHub Pages 托管分别见该设计稿与 `2026-12-29-mobile-and-github-pages-design.md`。
 2. **分组页签**
    - `待复习`（组数/例句数）与 `熟练`（组数/例句数）；默认 `待复习`。
 3. **横线本本体**
@@ -208,7 +208,7 @@ state = {
 
 - `导入报告`：只读弹窗，展示统计与告警明细；关闭后不改变状态。
 - `备份`：弹窗提供
-  - `导出备份`：下载 `words-reviewer-backup-YYYY-MM-DD.json`，包含状态版本、导出时间、熟练标记、自制例句、导入例句的编辑覆盖 `importEdits`、隐藏的导入例句 `deletedImported`、偏好；不包含内嵌词库。
+  - `导出备份`：下载 `words-reviewer-backup-YYYY-MM-DD.json`，包含状态版本、导出时间、熟练标记、自制例句、导入例句的编辑覆盖 `importEdits`、隐藏的导入例句 `deletedImported`、偏好（含 `fontSize`，旧备份缺失时静默按 `standard` 读取）；不包含内嵌词库。
   - `导入备份`：选择 JSON 文件，校验版本/字段类型/单词与例句非空；确认后整体替换本机状态并重绘；非法文件给出明确错误，不破坏现有状态。
   - 提示：进度只保存在当前浏览器；清除站点数据、换浏览器或移动 HTML 路径前请先导出备份。
 - localStorage 不可用或写入失败：页面顶部持续显示提示，说明本次更改不会在刷新后保留，建议立即导出备份；应用其余功能继续可用。

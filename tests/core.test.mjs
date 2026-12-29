@@ -45,7 +45,7 @@ function stateWith(overrides = {}) {
     customCards: [],
     importEdits: {},
     deletedImported: [],
-    prefs: { cover: 'none', showWord: false, tab: 'active' },
+    prefs: { cover: 'none', showWord: false, tab: 'active', fontSize: 'standard' },
     ...overrides,
   };
 }
@@ -59,7 +59,7 @@ test('defaultState returns a fresh default state each call', () => {
     customCards: [],
     importEdits: {},
     deletedImported: [],
-    prefs: { cover: 'none', showWord: false, tab: 'active' },
+    prefs: { cover: 'none', showWord: false, tab: 'active', fontSize: 'standard' },
   });
   assert.notEqual(a, b);
   assert.notEqual(a.prefs, b.prefs);
@@ -445,19 +445,54 @@ test('deleting a moved imported card cleans both empty source and target group m
   assert.equal(Core.buildGroups(library, deleted).groups.some((g) => g.key === 'panda'), false);
 });
 
-test('listCards flattens groups and searches word, Chinese, and English case-insensitively', () => {
+test('searchGroups matches word, Chinese, or English and returns whole groups', () => {
   const state = stateWith({
     proficient: { zebra: NOW },
     customCards: [{ id: 'q1', word: 'Quokka', zh: '短尾矮袋鼠很友好', en: 'The quokka is friendly.', createdAt: NOW }],
   });
   const { groups } = Core.buildGroups(library, state);
-  assert.equal(Core.listCards(groups).length, 4);
-  assert.deepEqual(Core.listCards(groups, 'ZEBRA').map((c) => c.id), ['s:zebra:1']);
-  assert.deepEqual(Core.listCards(groups, '矮袋鼠').map((c) => c.id), ['q1']);
-  assert.deepEqual(Core.listCards(groups, 'abandoned').map((c) => c.id), ['s:abandon:1']);
-  assert.deepEqual(Core.listCards(groups, '  nothing  '), []);
-  assert.equal(Core.listCards(groups, 'abandon')[0].proficient, false);
-  assert.equal(Core.listCards(groups, 'zebra')[0].proficient, true);
+  assert.deepEqual(Core.searchGroups(groups, '').map((g) => g.word), ['abandon', 'zebra', 'Quokka']);
+  assert.deepEqual(Core.searchGroups(groups, '  ').map((g) => g.word), ['abandon', 'zebra', 'Quokka']);
+  const byWord = Core.searchGroups(groups, 'ABANDON');
+  assert.deepEqual(byWord.map((g) => g.word), ['abandon']);
+  assert.deepEqual(byWord[0].sentences.map((s) => s.en), ['He abandoned it.', 'abandon hope']);
+  const byZh = Core.searchGroups(groups, '放弃');
+  assert.deepEqual(byZh.map((g) => g.word), ['abandon']);
+  assert.equal(byZh[0].sentences.length, 2);
+  const byEn = Core.searchGroups(groups, 'friendly.');
+  assert.deepEqual(byEn.map((g) => g.word), ['Quokka']);
+  assert.equal(byEn[0].proficient, false);
+  assert.equal(Core.searchGroups(groups, 'zebra')[0].proficient, true);
+  assert.deepEqual(Core.searchGroups(groups, '  nothing  '), []);
+});
+
+test('fontSize defaults, migrates silently, warns on invalid values, and round-trips in backups', () => {
+  const legacy = stateWith({ customCards: [{ id: 'c1', word: 'Quokka', zh: '短尾矮袋鼠', en: 'quokka', createdAt: NOW }] });
+  delete legacy.prefs.fontSize;
+  const normalized = Core.normalizeStoredState(legacy);
+  assert.equal(normalized.state.prefs.fontSize, 'standard');
+  assert.deepEqual(normalized.warnings, []);
+
+  const legacyBackup = {
+    schema: 'words-reviewer-backup', version: 1, exportedAt: NOW, proficient: {}, customCards: [],
+    importEdits: {}, deletedImported: [], prefs: { cover: 'none', showWord: false, tab: 'active' },
+  };
+  const parsed = Core.parseBackupText(JSON.stringify(legacyBackup));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.state.prefs.fontSize, 'standard');
+  assert.deepEqual(parsed.warnings, []);
+
+  const invalid = Core.normalizeStoredState({ ...Core.defaultState(), prefs: { ...Core.defaultState().prefs, fontSize: 'huge' } });
+  assert.equal(invalid.state.prefs.fontSize, 'standard');
+  assert.ok(invalid.warnings.some((w) => w.includes('字号')));
+
+  for (const fontSize of ['small', 'standard', 'large']) {
+    const state = stateWith({ prefs: { cover: 'zh', showWord: true, tab: 'active', fontSize } });
+    const round = Core.parseBackupText(Core.exportBackup(state, NOW));
+    assert.equal(round.ok, true);
+    assert.deepEqual(round.state, state);
+    assert.deepEqual(round.warnings, []);
+  }
 });
 
 test('deleteCustomCard wrapper keeps prior behavior', () => {
@@ -501,7 +536,7 @@ test('normalizeStoredState never throws and sanitizes every field with warnings'
       nope: 'garbage',
     },
     deletedImported: ['s:abandon:2', 's:abandon:2', '', 5],
-    prefs: { cover: 'zh', showWord: 'yes', tab: 'proficient', extra: 'ignored' },
+    prefs: { cover: 'zh', showWord: 'yes', tab: 'proficient', fontSize: 'large', extra: 'ignored' },
     unrelated: true,
   });
 
@@ -515,7 +550,7 @@ test('normalizeStoredState never throws and sanitizes every field with warnings'
     's:abandon:1': { word: 'Abandon', zh: '改过的中文', en: 'Edited English', updatedAt: NOW },
   });
   assert.deepEqual(result.state.deletedImported, ['s:abandon:2']);
-  assert.deepEqual(result.state.prefs, { cover: 'zh', showWord: false, tab: 'proficient' });
+  assert.deepEqual(result.state.prefs, { cover: 'zh', showWord: false, tab: 'proficient', fontSize: 'large' });
   assert.ok(result.warnings.length >= 8);
   assert.equal('unrelated' in result.state, false);
 
@@ -524,7 +559,7 @@ test('normalizeStoredState never throws and sanitizes every field with warnings'
   assert.deepEqual(missingFields.state.proficient, {});
   assert.deepEqual(missingFields.state.importEdits, {});
   assert.deepEqual(missingFields.state.deletedImported, []);
-  assert.deepEqual(missingFields.state.prefs, { cover: 'none', showWord: false, tab: 'active' });
+  assert.deepEqual(missingFields.state.prefs, { cover: 'none', showWord: false, tab: 'active', fontSize: 'standard' });
   assert.ok(missingFields.warnings.length >= 3);
 
   const clean = Core.normalizeStoredState(Core.defaultState());
@@ -540,7 +575,7 @@ test('exportBackup and parseBackupText round-trip all state including edits, del
     ],
     importEdits: { 's:abandon:1': { word: 'abandon', zh: '改过', en: 'Edited', updatedAt: NOW } },
     deletedImported: ['s:abandon:2'],
-    prefs: { cover: 'en', showWord: true, tab: 'proficient' },
+    prefs: { cover: 'en', showWord: true, tab: 'proficient', fontSize: 'large' },
   });
 
   const text = Core.exportBackup(state, NOW);
@@ -607,7 +642,7 @@ test('parseBackupText drops invalid or duplicate cards with warnings while impor
       's:bad': { word: 'Bad', zh: '', en: 'Bad', updatedAt: NOW },
     },
     deletedImported: ['s:abandon:2', 9, ''],
-    prefs: { cover: 'sideways', showWord: true, tab: 'nope' },
+    prefs: { cover: 'sideways', showWord: true, tab: 'nope', fontSize: 'giant' },
   };
 
   const result = Core.parseBackupText(JSON.stringify(backup));
@@ -619,8 +654,8 @@ test('parseBackupText drops invalid or duplicate cards with warnings while impor
     's:abandon:1': { word: 'abandon', zh: '备份里的修改', en: 'Backup edit', updatedAt: NOW },
   });
   assert.deepEqual(result.state.deletedImported, ['s:abandon:2']);
-  assert.deepEqual(result.state.prefs, { cover: 'none', showWord: true, tab: 'active' });
-  assert.ok(result.warnings.length >= 7);
+  assert.deepEqual(result.state.prefs, { cover: 'none', showWord: true, tab: 'active', fontSize: 'standard' });
+  assert.ok(result.warnings.length >= 8);
 });
 
 test('parseBackupText accepts an older backup without prefs, edits, or deletions and defaults them with warnings', () => {
@@ -633,7 +668,7 @@ test('parseBackupText accepts an older backup without prefs, edits, or deletions
   };
   const result = Core.parseBackupText(JSON.stringify(backup));
   assert.equal(result.ok, true);
-  assert.deepEqual(result.state.prefs, { cover: 'none', showWord: false, tab: 'active' });
+  assert.deepEqual(result.state.prefs, { cover: 'none', showWord: false, tab: 'active', fontSize: 'standard' });
   assert.deepEqual(result.state.importEdits, {});
   assert.deepEqual(result.state.deletedImported, []);
   assert.ok(result.warnings.length >= 3);

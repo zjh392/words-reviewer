@@ -4,7 +4,8 @@
   const BACKUP_SCHEMA = 'words-reviewer-backup';
   const COVERS = ['none', 'zh', 'en'];
   const TABS = ['active', 'proficient'];
-  const DEFAULT_PREFS = Object.freeze({ cover: 'none', showWord: false, tab: 'active' });
+  const FONT_SIZES = ['small', 'standard', 'large'];
+  const DEFAULT_PREFS = Object.freeze({ cover: 'none', showWord: false, tab: 'active', fontSize: 'standard' });
 
   function isPlainObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -233,6 +234,9 @@
     if (TABS.includes(raw.tab)) prefs.tab = raw.tab;
     else if (raw.tab !== undefined) warnings.push(`${label}中的页签偏好无效，已使用“待复习”。`);
 
+    if (FONT_SIZES.includes(raw.fontSize)) prefs.fontSize = raw.fontSize;
+    else if (raw.fontSize !== undefined) warnings.push(`${label}中的字号偏好无效，已使用“标准”。`);
+
     return prefs;
   }
 
@@ -410,25 +414,17 @@
     };
   }
 
-  function listCards(groups, query) {
+  function searchGroups(groups, query) {
+    const list = Array.isArray(groups) ? groups : [];
     const needle = String(query ?? '').trim().toLowerCase();
-    const result = [];
-    for (const group of Array.isArray(groups) ? groups : []) {
-      for (const sentence of group.sentences || []) {
-        const haystack = `${group.word}\n${sentence.zh}\n${sentence.en}`.toLowerCase();
-        if (needle && !haystack.includes(needle)) continue;
-        result.push({
-          id: sentence.id,
-          source: sentence.source,
-          word: group.word,
-          groupKey: group.key,
-          zh: sentence.zh,
-          en: sentence.en,
-          proficient: group.proficient,
-        });
-      }
-    }
-    return result;
+    if (!needle) return list.slice();
+    return list.filter((group) => {
+      if (String(group.word ?? '').toLowerCase().includes(needle)) return true;
+      return (group.sentences || []).some((sentence) => (
+        String(sentence.zh ?? '').toLowerCase().includes(needle)
+        || String(sentence.en ?? '').toLowerCase().includes(needle)
+      ));
+    });
   }
 
   function fieldError(word, zh, en) {
@@ -643,7 +639,7 @@
     cleanCustomField,
     normalizeForCompare,
     buildGroups,
-    listCards,
+    searchGroups,
     createCustomCard,
     updateCard,
     deleteCard,
