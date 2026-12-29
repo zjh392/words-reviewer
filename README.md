@@ -1,6 +1,6 @@
-# 例句横线本（words-reviewer）
+# 单词本（words-reviewer）
 
-把 Obsidian 里按单词整理的中英文例句，变成一本摊开的、可离线使用的横线本。
+把 Obsidian 里按单词整理的中英文例句，变成一本摊开的、可离线使用的单词本。
 
 - **在线使用（手机/电脑均可）**：https://zjh392.github.io/words-reviewer/
 - **离线单文件**：双击本仓库的 `words-reviewer.html`（推荐 Windows 上的 Edge 或 Chrome）。样式、脚本、导入的词库都内嵌在这一个文件里，默认运行时不需要 Obsidian、Node、网络或本地服务；只有在你主动开启云同步后，页面才会访问 `api.github.com` 保存进度。

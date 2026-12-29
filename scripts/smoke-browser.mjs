@@ -524,7 +524,7 @@ async function main() {
           && !document.body.innerText.includes('一次只读一句')
           && !document.body.innerText.includes('中文在左，英文在右'),
       }));
-      assert.equal(extra.title, '例句横线本');
+      assert.equal(extra.title, '单词本');
       assert.equal(extra.progress, '已熟练 0 / 748 词 · 0%');
       assert.equal(extra.progressNow, '0');
       assert.equal(extra.fontLevel, '标准');
