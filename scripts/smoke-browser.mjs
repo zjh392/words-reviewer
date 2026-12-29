@@ -520,6 +520,9 @@ async function main() {
         tabListRole: document.querySelector('.tab-list').getAttribute('role'),
         notebookTabIndex: document.querySelector('#notebook').tabIndex,
         skipHref: document.querySelector('.skip-link').getAttribute('href'),
+        subtitleRemoved: !document.querySelector('.brand-sub')
+          && !document.body.innerText.includes('一次只读一句')
+          && !document.body.innerText.includes('中文在左，英文在右'),
       }));
       assert.equal(extra.title, '例句横线本');
       assert.equal(extra.progress, '已熟练 0 / 748 词 · 0%');
@@ -538,6 +541,7 @@ async function main() {
       assert.equal(extra.tabListRole, 'tablist');
       assert.equal(extra.notebookTabIndex, -1);
       assert.equal(extra.skipHref, '#notebook');
+      assert.equal(extra.subtitleRemoved, true, '顶栏副标题应已移除');
       await screenshot('desktop-uncovered.png');
     });
 

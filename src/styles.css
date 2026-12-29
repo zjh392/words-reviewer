@@ -172,13 +172,6 @@ button:disabled {
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
 }
 
-.brand-sub {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  letter-spacing: 0.06em;
-  color: rgba(245, 236, 221, 0.68);
-}
-
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1855,10 +1848,6 @@ dialog.sheet-dialog::backdrop {
 
   .brand-text h1 {
     font-size: 23px;
-  }
-
-  .brand-sub {
-    display: none;
   }
 
   .toolbar {
