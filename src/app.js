@@ -38,6 +38,8 @@
     btnTop: document.getElementById('btn-top'),
     btnCreate: document.getElementById('btn-create'),
     btnManage: document.getElementById('btn-manage'),
+    fabAdd: document.getElementById('fab-add'),
+    fabManage: document.getElementById('fab-manage'),
     btnReport: document.getElementById('btn-report'),
     btnBackup: document.getElementById('btn-backup'),
 
@@ -1113,6 +1115,8 @@
 
     dom.btnCreate.addEventListener('click', () => openCardDialog('create'));
     dom.btnManage.addEventListener('click', () => openCardDialog('manage'));
+    dom.fabAdd.addEventListener('click', () => openCardDialog('create'));
+    dom.fabManage.addEventListener('click', () => openCardDialog('manage'));
     dom.btnReport.addEventListener('click', openReportDialog);
     dom.btnBackup.addEventListener('click', openBackupDialog);
 

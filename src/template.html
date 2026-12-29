@@ -92,7 +92,11 @@
   </footer>
 </div>
 
-<button type="button" id="btn-top" class="back-to-top" aria-label="回到顶部" title="回到顶部" hidden><span aria-hidden="true">↑</span><span>顶部</span></button>
+<div id="fab-dock" class="fab-dock" role="group" aria-label="悬浮快捷操作">
+  <button type="button" id="btn-top" class="back-to-top fab-btn fab-top" aria-label="回到顶部" title="回到顶部" hidden><span aria-hidden="true">↑</span><span>顶部</span></button>
+  <button type="button" id="fab-manage" class="fab-btn fab-manage" aria-label="管理闪卡：搜索、编辑、删除" title="管理闪卡：搜索、编辑、删除">管理</button>
+  <button type="button" id="fab-add" class="fab-btn fab-add" aria-label="新增闪卡：填写单词与中英文例句" title="新增闪卡"><span class="fab-plus" aria-hidden="true">+</span>新增</button>
+</div>
 <div id="sr-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <dialog id="card-dialog" class="sheet-dialog card-dialog" aria-labelledby="card-dialog-title">

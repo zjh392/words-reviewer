@@ -970,6 +970,106 @@ async function main() {
       assert.equal(await evaluate('document.querySelector(".topbar").classList.contains("is-stuck")'), false);
     });
 
+    await record('悬浮 CRUD 按钮：新增/管理常驻右下、滚动后仍可真实点击、顶部归入同组', async () => {
+      await run(() => { window.scrollTo(0, 0); return true; });
+      await delay(180);
+      const layout = await run(() => {
+        const rect = (sel) => {
+          const element = document.querySelector(sel);
+          if (!element) return null;
+          const r = element.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        return {
+          dock: rect('#fab-dock'),
+          add: rect('#fab-add'),
+          manage: rect('#fab-manage'),
+          topHidden: document.querySelector('#btn-top').hidden,
+          addText: document.querySelector('#fab-add')?.textContent.trim(),
+          manageText: document.querySelector('#fab-manage')?.textContent.trim(),
+          addLabel: document.querySelector('#fab-add')?.getAttribute('aria-label'),
+          manageLabel: document.querySelector('#fab-manage')?.getAttribute('aria-label'),
+        };
+      });
+      assert.ok(layout.dock && layout.add && layout.manage, '应存在悬浮快捷按钮组');
+      assert.equal(layout.topHidden, true);
+      assert.match(layout.addText, /新增/);
+      assert.match(layout.manageText, /管理/);
+      assert.match(layout.addLabel, /新增闪卡/);
+      assert.match(layout.manageLabel, /编辑|删除/);
+      for (const rect of [layout.add, layout.manage]) {
+        assert.ok(rect.left >= 0 && rect.right <= 1440 && rect.top >= 0 && rect.bottom <= 1100, JSON.stringify(rect));
+        assert.ok(rect.height >= 44, JSON.stringify(rect));
+      }
+      assert.ok(layout.add.right > 1350 && layout.manage.right > 1350, '悬浮按钮应贴近右下角');
+      assert.ok(layout.add.top >= layout.manage.bottom, '新增按钮应在管理按钮下方');
+      const addPoint = { x: (layout.add.left + layout.add.right) / 2, y: (layout.add.top + layout.add.bottom) / 2 };
+      const managePoint = { x: (layout.manage.left + layout.manage.right) / 2, y: (layout.manage.top + layout.manage.bottom) / 2 };
+
+      await clickAt(addPoint.x, addPoint.y);
+      assert.equal((await pageSnapshot()).cardOpen, true);
+      assert.equal(await evaluate('document.querySelector("#card-form-title").textContent'), '新增闪卡');
+      assert.equal(await evaluate('document.activeElement && document.activeElement.id'), 'card-word');
+      await click('#card-dialog [data-close-dialog]');
+      await delay(160);
+      assert.equal((await pageSnapshot()).cardOpen, false);
+
+      await clickAt(managePoint.x, managePoint.y);
+      assert.equal((await pageSnapshot()).cardOpen, true);
+      assert.equal(await evaluate('document.activeElement && document.activeElement.id'), 'card-search');
+      await click('#card-dialog [data-close-dialog]');
+      await delay(160);
+      assert.equal((await pageSnapshot()).cardOpen, false);
+
+      await evaluate('window.scrollTo(0, 900)');
+      await delay(300);
+      const scrolled = await run(() => {
+        const rect = (sel) => {
+          const r = document.querySelector(sel).getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        const add = rect('#fab-add');
+        const manage = rect('#fab-manage');
+        const top = rect('#btn-top');
+        const hit = (r) => {
+          const el = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+          return el ? (el.closest('.fab-btn')?.id || el.id || el.className) : '';
+        };
+        return {
+          add,
+          manage,
+          top,
+          topHidden: document.querySelector('#btn-top').hidden,
+          addHit: hit(add),
+          manageHit: hit(manage),
+          topHit: hit(top),
+          scrollY: window.scrollY,
+          groups: document.querySelectorAll('#groups .word-group').length,
+        };
+      });
+      assert.ok(scrolled.scrollY > 500);
+      assert.equal(scrolled.groups, 748);
+      assert.equal(scrolled.topHidden, false);
+      for (const rect of [scrolled.add, scrolled.manage, scrolled.top]) {
+        assert.ok(rect.left >= 0 && rect.right <= 1440 && rect.top >= 0 && rect.bottom <= 1100, JSON.stringify(rect));
+      }
+      assert.ok(scrolled.top.bottom <= scrolled.manage.top, '顶部按钮应在管理按钮上方');
+      assert.equal(scrolled.addHit, 'fab-add');
+      assert.equal(scrolled.manageHit, 'fab-manage');
+      assert.equal(scrolled.topHit, 'btn-top');
+      await screenshot('desktop-floating-actions.png');
+      const scrolledAdd = { x: (scrolled.add.left + scrolled.add.right) / 2, y: (scrolled.add.top + scrolled.add.bottom) / 2 };
+      await clickAt(scrolledAdd.x, scrolledAdd.y);
+      assert.equal((await pageSnapshot()).cardOpen, true);
+      assert.equal(await evaluate('document.querySelector("#card-form-title").textContent'), '新增闪卡');
+      await click('#card-dialog [data-close-dialog]');
+      await delay(160);
+      await click('#btn-top');
+      const y = await waitScrollBelow(5, 2800);
+      assert.ok(y <= 5, `回到顶部后 scrollY=${y}`);
+      assert.deepEqual(parseCount((await pageSnapshot()).activeText), { words: 748, sentences: 1628 });
+    });
+
     /* ============ Grouped management + undo ============ */
 
     await record('管理闪卡：按词分组默认折叠，每条只出现一次组头；展开/收起与全部展开/收起', async () => {
@@ -1644,6 +1744,7 @@ async function main() {
         ].map((el) => ({ id: el.id || el.dataset.coverValue, ...rect(el) }));
         const actions = [...document.querySelectorAll('.action-group .btn')].map((el) => ({ id: el.id, text: el.textContent, ...rect(el) }));
         const tools = ['#jump-word', '#btn-random', '#progress-bar', '#progress-label', '#tab-active', '#tab-proficient'].map((sel) => ({ id: sel, ...rect(document.querySelector(sel)) }));
+        const fabs = ['#fab-manage', '#fab-add'].map((sel) => ({ id: sel, ...rect(document.querySelector(sel)) }));
         const notebook = rect(document.querySelector('#notebook'));
         const row = document.querySelector('.sentence-row');
         const rowStyle = getComputedStyle(row);
@@ -1658,6 +1759,7 @@ async function main() {
           controls: selectors,
           actions,
           tools,
+          fabs,
           actionBtn: rect(document.querySelector('.group-action')),
           rowDisplay: rowStyle.display,
           rowDirection: rowStyle.flexDirection,
@@ -1687,6 +1789,14 @@ async function main() {
       assert.ok(metrics.tools.find((entry) => entry.id === '#jump-word').height >= 40);
       assert.ok(metrics.tools.find((entry) => entry.id === '#btn-random').height >= 40);
       assert.ok(metrics.tools.find((entry) => entry.id === '#tab-active').height >= 44);
+      for (const entry of metrics.fabs) {
+        assert.ok(entry.left >= 0 && entry.right <= 391 && entry.top >= 0 && entry.bottom <= 844, `悬浮按钮超出视口：${JSON.stringify(entry)}`);
+        assert.ok(entry.height >= 44 && entry.width >= 64, `悬浮按钮触控区不足：${JSON.stringify(entry)}`);
+      }
+      const fabAdd = metrics.fabs.find((entry) => entry.id === '#fab-add');
+      const fabManage = metrics.fabs.find((entry) => entry.id === '#fab-manage');
+      assert.ok(fabAdd.bottom > fabManage.bottom, '手机上新增按钮应在管理按钮下方');
+      assert.ok(fabAdd.right >= 360, '悬浮按钮应贴近右侧');
       assert.ok(metrics.actionBtn.height >= 36 && metrics.actionBtn.left >= 0 && metrics.actionBtn.right <= 391);
       assert.equal(metrics.rowDisplay, 'flex');
       assert.equal(metrics.rowDirection, 'column');
@@ -1770,7 +1880,7 @@ async function main() {
     });
 
     await record('手机全屏弹窗：管理与备份弹窗、触控尺寸、搜索整组展开、无横向溢出', async () => {
-      await click('#btn-manage');
+      await click('#fab-manage');
       const sheet = await run(() => {
         const dialog = document.querySelector('#card-dialog');
         const rect = dialog.getBoundingClientRect();
@@ -1884,6 +1994,8 @@ async function main() {
           document.querySelector('#progress-bar'),
           document.querySelector('#tab-active'),
           document.querySelector('#tab-proficient'),
+          document.querySelector('#fab-manage'),
+          document.querySelector('#fab-add'),
         ].map((el) => rect(el));
         const notebook = rect(document.querySelector('#notebook'));
         const row = document.querySelector('.sentence-row');
