@@ -50,10 +50,14 @@ test('build produces a single offline HTML with escaped embedded library and all
     assert.equal(html.includes(token), false, `placeholder left in output: ${token}`);
   }
 
-  assert.equal(/https?:\/\//i.test(html), false, 'output must not contain external URLs');
+  const urls = [...new Set(html.match(/https?:\/\/[^\s"'`<>)]+/g) || [])];
+  assert.deepEqual(
+    urls.filter((url) => !url.startsWith('https://api.github.com')),
+    [],
+    'only the GitHub cloud sync API may appear as an external URL',
+  );
   assert.equal(/<script\s+src=/i.test(html), false);
   assert.equal(/<link\b/i.test(html), false);
-  assert.equal(/\bfetch\s*\(/.test(html), false);
   assert.equal(/XMLHttpRequest/.test(html), false);
   assert.equal(/@import\b/.test(html), false);
 

@@ -2,6 +2,7 @@
   'use strict';
 
   const BACKUP_SCHEMA = 'words-reviewer-backup';
+  const CLOUD_SCHEMA = 'words-reviewer-cloud';
   const COVERS = ['none', 'zh', 'en'];
   const TABS = ['active', 'proficient'];
   const FONT_SIZES = ['small', 'standard', 'large'];
@@ -630,11 +631,135 @@
     return { ok: true, state, warnings };
   }
 
+  function cloudDataFromState(state) {
+    const safe = cloneState(state);
+    return {
+      proficient: safe.proficient,
+      customCards: safe.customCards,
+      importEdits: safe.importEdits,
+      deletedImported: safe.deletedImported,
+    };
+  }
+
+  function canonicalJson(value) {
+    if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+    if (isPlainObject(value)) {
+      return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+    }
+    return JSON.stringify(value);
+  }
+
+  function cloudFingerprint(stateOrData) {
+    const data = isPlainObject(stateOrData) && ('prefs' in stateOrData || 'version' in stateOrData)
+      ? cloudDataFromState(stateOrData)
+      : stateOrData;
+    return canonicalJson(data);
+  }
+
+  function normalizeCloudFields(raw, warnings, label) {
+    return {
+      proficient: normalizeProficient(raw.proficient, warnings, label),
+      customCards: cleanCardList(raw.customCards, warnings, label),
+      importEdits: normalizeImportEdits(raw.importEdits, warnings, label),
+      deletedImported: normalizeDeletedImported(raw.deletedImported, warnings, label),
+    };
+  }
+
+  function buildCloudEnvelope(state, now) {
+    return {
+      schema: CLOUD_SCHEMA,
+      version: 1,
+      updatedAt: now ?? new Date().toISOString(),
+      data: cloudDataFromState(state),
+    };
+  }
+
+  function parseCloudText(text) {
+    let envelope;
+    try {
+      envelope = JSON.parse(String(text ?? ''));
+    } catch (error) {
+      return { ok: false, errors: ['云端文件不是有效的 JSON。'] };
+    }
+    if (!isPlainObject(envelope)) {
+      return { ok: false, errors: ['云端文件内容必须是一个 JSON 对象。'] };
+    }
+    const errors = [];
+    if (envelope.schema !== CLOUD_SCHEMA) errors.push('云端文件的 schema 不匹配。');
+    if (envelope.version !== 1) errors.push('不支持的云端文件版本，仅支持版本 1。');
+    if (!isPlainObject(envelope.data)) {
+      errors.push('云端文件缺少 data 对象。');
+    } else {
+      const data = envelope.data;
+      if (!isPlainObject(data.proficient)) errors.push('云端数据 proficient 格式不正确。');
+      if (!Array.isArray(data.customCards)) errors.push('云端数据 customCards 格式不正确。');
+      if (!isPlainObject(data.importEdits)) errors.push('云端数据 importEdits 格式不正确。');
+      if (!Array.isArray(data.deletedImported)) errors.push('云端数据 deletedImported 格式不正确。');
+    }
+    if (errors.length > 0) return { ok: false, errors };
+
+    const warnings = [];
+    const data = normalizeCloudFields(envelope.data, warnings, '云端');
+    return {
+      ok: true,
+      updatedAt: typeof envelope.updatedAt === 'string' ? envelope.updatedAt : '',
+      data,
+      warnings,
+    };
+  }
+
+  function applyCloudData(state, data) {
+    const next = cloneState(state);
+    const normalized = normalizeCloudFields(isPlainObject(data) ? data : {}, [], '云端');
+    next.proficient = normalized.proficient;
+    next.customCards = normalized.customCards;
+    next.importEdits = normalized.importEdits;
+    next.deletedImported = normalized.deletedImported;
+    return next;
+  }
+
+  function mergeCloudData(localState, remoteData) {
+    const local = cloneState(localState);
+    const remote = normalizeCloudFields(isPlainObject(remoteData) ? remoteData : {}, [], '云端');
+    const proficient = { ...remote.proficient, ...local.proficient };
+    const customCards = cleanCardList([...local.customCards, ...remote.customCards], [], '合并');
+    const importEdits = {};
+    const ids = new Set([...Object.keys(remote.importEdits), ...Object.keys(local.importEdits)]);
+    for (const id of ids) {
+      const localEdit = local.importEdits[id];
+      const remoteEdit = remote.importEdits[id];
+      if (localEdit && remoteEdit) {
+        importEdits[id] = String(localEdit.updatedAt || '') >= String(remoteEdit.updatedAt || '')
+          ? localEdit
+          : remoteEdit;
+      } else {
+        importEdits[id] = localEdit || remoteEdit;
+      }
+    }
+    const deletedImported = [...new Set([...remote.deletedImported, ...local.deletedImported])];
+    return { ...local, proficient, customCards, importEdits, deletedImported };
+  }
+
+  function isCloudDataEmpty(data) {
+    const safe = isPlainObject(data) ? data : {};
+    return Object.keys(isPlainObject(safe.proficient) ? safe.proficient : {}).length === 0
+      && (!Array.isArray(safe.customCards) || safe.customCards.length === 0)
+      && Object.keys(isPlainObject(safe.importEdits) ? safe.importEdits : {}).length === 0
+      && (!Array.isArray(safe.deletedImported) || safe.deletedImported.length === 0);
+  }
+
   root.WordsReviewerCore = {
     defaultState,
     normalizeStoredState,
     parseBackupText,
     exportBackup,
+    cloudDataFromState,
+    cloudFingerprint,
+    buildCloudEnvelope,
+    parseCloudText,
+    applyCloudData,
+    mergeCloudData,
+    isCloudDataEmpty,
     wordKey,
     cleanCustomField,
     normalizeForCompare,

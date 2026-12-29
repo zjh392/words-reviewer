@@ -674,6 +674,122 @@ test('parseBackupText accepts an older backup without prefs, edits, or deletions
   assert.ok(result.warnings.length >= 3);
 });
 
+test('cloud helpers: envelope round-trip, prefs excluded, and invalid shapes rejected', () => {
+  const state = stateWith({
+    proficient: { abandon: NOW },
+    customCards: [{ id: 'c1', word: 'Quokka', zh: '短尾矮袋鼠', en: 'quokka', createdAt: NOW }],
+    importEdits: { 's:abandon:1': { word: 'abandon', zh: '改过', en: 'Edited', updatedAt: NOW } },
+    deletedImported: ['s:abandon:2'],
+    prefs: { cover: 'en', showWord: true, tab: 'proficient', fontSize: 'large' },
+  });
+  const data = Core.cloudDataFromState(state);
+  assert.deepEqual(Object.keys(data), ['proficient', 'customCards', 'importEdits', 'deletedImported']);
+  assert.equal('prefs' in data, false);
+  data.customCards[0].zh = 'mutated';
+  assert.equal(state.customCards[0].zh, '短尾矮袋鼠');
+
+  const envelope = Core.buildCloudEnvelope(state, NOW);
+  assert.equal(envelope.schema, 'words-reviewer-cloud');
+  assert.equal(envelope.version, 1);
+  assert.equal(envelope.updatedAt, NOW);
+  assert.deepEqual(envelope.data, Core.cloudDataFromState(state));
+
+  const parsed = Core.parseCloudText(JSON.stringify(envelope));
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.data, Core.cloudDataFromState(state));
+  assert.equal(parsed.updatedAt, NOW);
+  assert.deepEqual(parsed.warnings, []);
+
+  for (const bad of [
+    'not json', 'null', '[]', '{}',
+    JSON.stringify({ schema: 'other', version: 1, data: envelope.data }),
+    JSON.stringify({ schema: 'words-reviewer-cloud', version: 2, data: envelope.data }),
+    JSON.stringify({ schema: 'words-reviewer-cloud', version: 1, data: null }),
+    JSON.stringify({ schema: 'words-reviewer-cloud', version: 1, data: { ...envelope.data, proficient: [] } }),
+    JSON.stringify({ schema: 'words-reviewer-cloud', version: 1, data: { ...envelope.data, customCards: {} } }),
+    JSON.stringify({ schema: 'words-reviewer-cloud', version: 1, data: { ...envelope.data, importEdits: [] } }),
+    JSON.stringify({ schema: 'words-reviewer-cloud', version: 1, data: { ...envelope.data, deletedImported: 'x' } }),
+  ]) {
+    const result = Core.parseCloudText(bad);
+    assert.equal(result.ok, false, `expected invalid cloud envelope: ${bad}`);
+    assert.ok(result.errors.length >= 1);
+  }
+});
+
+test('cloud helpers: applyCloudData keeps local prefs; merge unions cards/marks/deletions with newer edits winning', () => {
+  const local = stateWith({
+    proficient: { abandon: NOW, localOnly: NOW },
+    customCards: [
+      { id: 'c1', word: 'Quokka', zh: '本机版', en: 'local version', createdAt: NOW },
+      { id: 'c2', word: 'Wombat', zh: '袋熊', en: 'wombat', createdAt: NOW },
+    ],
+    importEdits: {
+      's:abandon:1': { word: 'abandon', zh: '本机新改', en: 'local newer', updatedAt: '2026-12-29T02:00:00.000Z' },
+      's:abandon:2': { word: 'abandon', zh: '本机旧改', en: 'local older', updatedAt: '2026-12-29T00:30:00.000Z' },
+    },
+    deletedImported: ['s:abandon:3'],
+    prefs: { cover: 'zh', showWord: true, tab: 'proficient', fontSize: 'large' },
+  });
+  const remoteData = {
+    proficient: { zebra: NOW, abandon: '2026-12-28T00:00:00.000Z' },
+    customCards: [
+      { id: 'c1', word: 'Quokka', zh: '云端版', en: 'remote version', createdAt: NOW },
+      { id: 'c3', word: 'Quokka', zh: '短尾矮袋鼠', en: 'remote quokka', createdAt: NOW },
+    ],
+    importEdits: {
+      's:abandon:1': { word: 'abandon', zh: '云端旧改', en: 'remote older', updatedAt: '2026-12-29T01:00:00.000Z' },
+      's:abandon:2': { word: 'abandon', zh: '云端新改', en: 'remote newer', updatedAt: '2026-12-29T03:00:00.000Z' },
+    },
+    deletedImported: ['s:abandon:4'],
+  };
+
+  const applied = Core.applyCloudData(local, remoteData);
+  assert.deepEqual(applied.prefs, local.prefs);
+  assert.deepEqual(applied.customCards.map((c) => c.id), ['c1', 'c3']);
+  assert.equal(applied.proficient.abandon, NOW);
+  assert.equal(local.proficient.abandon, NOW);
+
+  const merged = Core.mergeCloudData(local, remoteData);
+  assert.deepEqual(merged.prefs, local.prefs);
+  assert.equal(merged.proficient.abandon, NOW, 'local timestamp wins when both marked');
+  assert.equal(merged.proficient.zebra, NOW);
+  assert.equal(merged.proficient.localOnly, NOW);
+  assert.deepEqual(merged.customCards.map((c) => c.id), ['c1', 'c2', 'c3']);
+  assert.equal(merged.customCards.find((c) => c.id === 'c1').zh, '本机版');
+  assert.equal(merged.importEdits['s:abandon:1'].en, 'local newer');
+  assert.equal(merged.importEdits['s:abandon:2'].en, 'remote newer');
+  assert.deepEqual(merged.deletedImported.sort(), ['s:abandon:3', 's:abandon:4']);
+  assert.deepEqual(local.customCards.map((c) => c.id), ['c1', 'c2'], 'local state not mutated');
+
+  const mergedDup = Core.mergeCloudData(local, {
+    ...remoteData,
+    customCards: [
+      { id: 'c9', word: 'Wombat', zh: ' 袋熊 ', en: 'wombat ', createdAt: NOW },
+      { id: 'c3', word: 'Quokka', zh: '短尾矮袋鼠', en: 'remote quokka', createdAt: NOW },
+    ],
+  });
+  assert.deepEqual(mergedDup.customCards.map((c) => c.id), ['c1', 'c2', 'c3'], 'duplicate pair from remote dropped, local order kept');
+});
+
+test('cloud helpers: fingerprint is key-order independent, ignores prefs, and emptiness check', () => {
+  const stateA = stateWith({ customCards: [{ id: 'c1', word: 'Quokka', zh: '短尾矮袋鼠', en: 'quokka', createdAt: NOW }] });
+  const stateB = stateWith({
+    prefs: { cover: 'en', showWord: true, tab: 'proficient', fontSize: 'small' },
+    customCards: [{ createdAt: NOW, en: 'quokka', zh: '短尾矮袋鼠', word: 'Quokka', id: 'c1' }],
+  });
+  assert.equal(
+    Core.cloudFingerprint(Core.cloudDataFromState(stateA)),
+    Core.cloudFingerprint(Core.cloudDataFromState(stateB)),
+  );
+  assert.notEqual(
+    Core.cloudFingerprint(Core.cloudDataFromState(stateA)),
+    Core.cloudFingerprint(Core.cloudDataFromState(stateWith())),
+  );
+  assert.equal(Core.isCloudDataEmpty(Core.cloudDataFromState(stateWith())), true);
+  assert.equal(Core.isCloudDataEmpty(Core.cloudDataFromState(stateWith({ proficient: { a: NOW } }))), false);
+  assert.equal(Core.isCloudDataEmpty(Core.cloudDataFromState(stateWith({ deletedImported: ['s:x'] }))), false);
+});
+
 test('buildGroups dedupes a custom card that duplicates an embedded sentence after backup import', () => {
   const backup = {
     schema: 'words-reviewer-backup',

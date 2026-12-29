@@ -1731,6 +1731,90 @@ dialog.sheet-dialog::backdrop {
   margin-top: 4px;
 }
 
+.cloud-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.cloud-kicker {
+  margin-left: 4px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+
+.cloud-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(118, 92, 62, 0.06);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.cloud-status.is-synced {
+  border-color: rgba(63, 107, 74, 0.35);
+  background: rgba(63, 107, 74, 0.1);
+  color: #2f5a3b;
+}
+
+.cloud-status.is-busy {
+  border-color: rgba(168, 124, 66, 0.4);
+  background: rgba(168, 124, 66, 0.1);
+  color: #75561f;
+}
+
+.cloud-status.is-error {
+  border-color: rgba(155, 61, 44, 0.35);
+  background: rgba(155, 61, 44, 0.08);
+  color: #7a2a1e;
+}
+
+.cloud-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cloud-grid > .field {
+  margin-top: 0;
+}
+
+.cloud-grid .field input {
+  font-family: var(--font-ui);
+  font-size: 14px;
+}
+
+.cloud-token-field input {
+  font-family: var(--font-ui);
+  font-size: 14px;
+}
+
+.field input:disabled {
+  background: rgba(118, 92, 62, 0.07);
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+
+.cloud-actions {
+  margin-top: 11px;
+}
+
+.cloud-banner {
+  margin-top: 10px;
+  border-color: rgba(255, 196, 150, 0.55);
+  background: rgba(255, 214, 170, 0.16);
+}
+
 /* ---------- Toast ---------- */
 
 .toast {
@@ -2206,12 +2290,22 @@ dialog.sheet-dialog::backdrop {
   }
 
   .field-grid,
-  .card-pair {
+  .card-pair,
+  .cloud-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .field-grid {
     gap: 10px;
+  }
+
+  .cloud-grid {
+    gap: 10px;
+  }
+
+  .cloud-grid .field input,
+  .cloud-token-field input {
+    font-size: 16px;
   }
 
   .field input,

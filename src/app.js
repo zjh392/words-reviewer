@@ -3,6 +3,10 @@
 
   const Core = window.WordsReviewerCore;
   const STORAGE_KEY = 'wordsReviewer.v1';
+  const CLOUD_CONFIG_KEY = 'wordsReviewer.cloud.v1';
+  const DEFAULT_CLOUD_REPO = 'zjh392/words-reviewer-data';
+  const DEFAULT_CLOUD_PATH = 'state.json';
+  const CLOUD_API = 'https://api.github.com';
   const MAX_UNDO_MS = 6000;
   const CARD_UNDO_MS = 10000;
   const HIGHLIGHT_MS = 2200;
@@ -33,6 +37,7 @@
     progressBar: document.getElementById('progress-bar'),
     progressFill: document.getElementById('progress-fill'),
     banner: document.getElementById('storage-banner'),
+    cloudBanner: document.getElementById('cloud-banner'),
     libraryStamp: document.getElementById('library-stamp'),
     srStatus: document.getElementById('sr-status'),
     btnTop: document.getElementById('btn-top'),
@@ -78,6 +83,15 @@
     backupMessage: document.getElementById('backup-message'),
     backupWarnings: document.getElementById('backup-warnings'),
 
+    cloudStatus: document.getElementById('cloud-status'),
+    cloudRepo: document.getElementById('cloud-repo'),
+    cloudPath: document.getElementById('cloud-path'),
+    cloudToken: document.getElementById('cloud-token'),
+    cloudMessage: document.getElementById('cloud-message'),
+    cloudConnect: document.getElementById('cloud-connect'),
+    cloudSync: document.getElementById('cloud-sync'),
+    cloudDisconnect: document.getElementById('cloud-disconnect'),
+
     toast: document.getElementById('toast'),
     toastMessage: document.getElementById('toast-message'),
     toastUndo: document.getElementById('toast-undo'),
@@ -98,6 +112,14 @@
   let jumpIndex = 0;
   let jumpBlurTimer = null;
   let scrollFrame = 0;
+  let cloudConfig = null;
+  let cloudReady = false;
+  let cloudStatus = 'disconnected';
+  let cloudError = '';
+  let cloudBusy = false;
+  let cloudPushTimer = null;
+  let cloudPushing = false;
+  let cloudPushQueued = false;
 
   const expandedWordKeys = new Set();
   const renderedGroupNodes = new Map();
@@ -202,15 +224,19 @@
     return Core.normalizeStoredState(parsed).state;
   }
 
-  function persist() {
-    if (!storageAvailable) return false;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      return true;
-    } catch (error) {
-      markStorageUnavailable('本机存储写入失败，本次更改不会在刷新后保留，请立即导出备份。');
-      return false;
+  function persist(options) {
+    const opts = options || {};
+    let ok = false;
+    if (storageAvailable) {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        ok = true;
+      } catch (error) {
+        markStorageUnavailable('本机存储写入失败，本次更改不会在刷新后保留，请立即导出备份。');
+      }
     }
+    if (!opts.skipCloud) scheduleCloudPush();
+    return ok;
   }
 
   /* ---------- Toast ---------- */
@@ -996,6 +1022,7 @@
   function openBackupDialog() {
     resetBackupMessages();
     dom.backupFile.value = '';
+    prepareCloudForm();
     dom.backupDialog.showModal();
   }
 
@@ -1056,6 +1083,452 @@
     }
     dom.backupFile.value = '';
     showBackupSuccess(parsed.warnings, '备份已导入，进度已恢复。');
+  }
+
+  /* ---------- Cloud sync (GitHub private data repo) ---------- */
+
+  function encodeBase64Utf8(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function decodeBase64Utf8(base64) {
+    const binary = atob(String(base64).replace(/\s+/g, ''));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function loadCloudConfig() {
+    try {
+      const raw = window.localStorage.getItem(CLOUD_CONFIG_KEY);
+      if (!raw) return null;
+      const cfg = JSON.parse(raw);
+      if (!cfg || typeof cfg !== 'object') return null;
+      if (typeof cfg.repo !== 'string' || !cfg.repo.trim()) return null;
+      if (typeof cfg.path !== 'string' || !cfg.path.trim()) return null;
+      if (typeof cfg.token !== 'string' || !cfg.token.trim()) return null;
+      return {
+        repo: cfg.repo.trim(),
+        path: cfg.path.trim(),
+        token: cfg.token.trim(),
+        sha: typeof cfg.sha === 'string' && cfg.sha ? cfg.sha : null,
+        lastSyncedHash: typeof cfg.lastSyncedHash === 'string' ? cfg.lastSyncedHash : null,
+        lastSyncedAt: typeof cfg.lastSyncedAt === 'string' ? cfg.lastSyncedAt : null,
+      };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function saveCloudConfig() {
+    if (!cloudConfig) return false;
+    try {
+      window.localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify(cloudConfig));
+      return true;
+    } catch (error) {
+      markStorageUnavailable('本机存储写入失败，云同步令牌无法保存到本浏览器，请检查浏览器存储设置。');
+      return false;
+    }
+  }
+
+  function clearCloudConfigStorage() {
+    try {
+      window.localStorage.removeItem(CLOUD_CONFIG_KEY);
+    } catch (error) { /* ignore */ }
+  }
+
+  function cloudDataHash() {
+    return Core.cloudFingerprint(Core.cloudDataFromState(state));
+  }
+
+  function isCloudConnected() {
+    return Boolean(cloudConfig && cloudConfig.token && cloudConfig.repo && cloudConfig.path);
+  }
+
+  function cloudHeaders(token) {
+    return {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    };
+  }
+
+  function cloudContentsUrl(repo, filePath) {
+    const safePath = String(filePath).split('/').filter(Boolean).map(encodeURIComponent).join('/');
+    return `${CLOUD_API}/repos/${repo}/contents/${safePath}`;
+  }
+
+  async function cloudFetch(url, options) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } catch (error) {
+      if (error && error.name === 'AbortError') throw new Error('请求超时，请检查网络');
+      throw new Error('无法连接 GitHub，请检查网络');
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  function githubErrorMessage(status) {
+    if (status === 401) return '令牌无效或已过期（401）';
+    if (status === 403) return '没有权限或触发限流（403），请确认令牌有 Contents 读写权限';
+    if (status === 404) return '找不到私有数据仓库或文件（404），请确认仓库存在且令牌有 repo 权限';
+    if (status === 409) return '云端文件版本冲突（409），请重试';
+    return `GitHub 返回错误（${status}）`;
+  }
+
+  async function cloudGetFile(cfg) {
+    const response = await cloudFetch(cloudContentsUrl(cfg.repo, cfg.path), {
+      method: 'GET',
+      headers: cloudHeaders(cfg.token),
+      cache: 'no-store',
+    });
+    if (response.status === 404) return { exists: false, sha: null, text: '' };
+    if (!response.ok) throw new Error(githubErrorMessage(response.status));
+    const json = await response.json();
+    if (!json || typeof json.content !== 'string') throw new Error('云端文件内容为空或过大，无法读取');
+    return { exists: true, sha: json.sha || null, text: decodeBase64Utf8(json.content) };
+  }
+
+  async function cloudPutFile(cfg, text, sha, message) {
+    const body = { message, content: encodeBase64Utf8(text) };
+    if (sha) body.sha = sha;
+    return cloudFetch(cloudContentsUrl(cfg.repo, cfg.path), {
+      method: 'PUT',
+      headers: { ...cloudHeaders(cfg.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  function resetCloudMessage() {
+    dom.cloudMessage.hidden = true;
+    dom.cloudMessage.textContent = '';
+    dom.cloudMessage.classList.remove('form-error', 'form-feedback', 'is-neutral');
+    dom.cloudMessage.classList.add('form-error');
+  }
+
+  function showCloudMessage(text, tone) {
+    dom.cloudMessage.textContent = text;
+    dom.cloudMessage.hidden = false;
+    dom.cloudMessage.classList.remove('form-error', 'form-feedback', 'is-neutral');
+    if (tone === 'ok') dom.cloudMessage.classList.add('form-feedback');
+    else if (tone === 'neutral') dom.cloudMessage.classList.add('form-feedback', 'is-neutral');
+    else dom.cloudMessage.classList.add('form-error');
+  }
+
+  function markSyncedInFeedback() {
+    if (!dom.cardDialog.open || dom.cardFormFeedback.hidden) return;
+    const text = dom.cardFormFeedbackText.textContent;
+    if (/^已(加入|保存修改)/.test(text) && !text.includes('已同步云端')) {
+      dom.cardFormFeedbackText.textContent = `${text} · 已同步云端`;
+    }
+  }
+
+  function renderCloudUi() {
+    const labels = {
+      disconnected: '未连接',
+      connecting: '连接中…',
+      syncing: '同步中…',
+      pending: '待同步…',
+      synced: '已同步',
+      error: '同步失败',
+    };
+    let label = labels[cloudStatus] || labels.disconnected;
+    if (cloudStatus === 'synced' && cloudConfig && cloudConfig.lastSyncedAt) {
+      const when = new Date(cloudConfig.lastSyncedAt);
+      if (!Number.isNaN(when.getTime())) {
+        const hh = String(when.getHours()).padStart(2, '0');
+        const mm = String(when.getMinutes()).padStart(2, '0');
+        label = `已同步 ${hh}:${mm}`;
+      }
+    }
+    dom.cloudStatus.textContent = label;
+    const tone = cloudStatus === 'synced' ? ' is-synced'
+      : cloudStatus === 'error' ? ' is-error'
+        : (cloudStatus === 'syncing' || cloudStatus === 'pending' || cloudStatus === 'connecting') ? ' is-busy' : '';
+    dom.cloudStatus.className = `cloud-status${tone}`;
+    dom.cloudStatus.title = cloudStatus === 'error' ? cloudError : '';
+
+    const connected = Boolean(cloudConfig);
+    if (connected) {
+      dom.cloudRepo.value = cloudConfig.repo;
+      dom.cloudPath.value = cloudConfig.path;
+      dom.cloudToken.value = '';
+      dom.cloudToken.placeholder = '令牌已保存在此浏览器';
+    }
+    dom.cloudRepo.disabled = connected || cloudBusy;
+    dom.cloudPath.disabled = connected || cloudBusy;
+    dom.cloudToken.disabled = connected || cloudBusy;
+    dom.cloudConnect.hidden = connected;
+    dom.cloudSync.hidden = !connected;
+    dom.cloudDisconnect.hidden = !connected;
+    dom.cloudConnect.disabled = cloudBusy;
+    dom.cloudSync.disabled = cloudBusy || cloudStatus === 'syncing' || cloudStatus === 'connecting';
+    dom.cloudDisconnect.disabled = cloudBusy;
+
+    const showBanner = Boolean(cloudConfig) && cloudStatus === 'error';
+    dom.cloudBanner.hidden = !showBanner;
+    dom.cloudBanner.textContent = showBanner
+      ? `云同步失败：${cloudError || '网络或仓库权限异常'}。更改已保存在本机，可到「备份」里点「立即同步」重试。`
+      : '';
+  }
+
+  function setCloudStatus(status, errorMessage) {
+    cloudStatus = status;
+    if (errorMessage !== undefined) cloudError = errorMessage;
+    renderCloudUi();
+  }
+
+  function prepareCloudForm() {
+    resetCloudMessage();
+    if (!cloudConfig) {
+      if (!dom.cloudRepo.value) dom.cloudRepo.value = DEFAULT_CLOUD_REPO;
+      if (!dom.cloudPath.value) dom.cloudPath.value = DEFAULT_CLOUD_PATH;
+      dom.cloudToken.value = '';
+      dom.cloudToken.placeholder = '粘贴有 Contents 读写权限的令牌';
+    }
+    renderCloudUi();
+  }
+
+  function scheduleCloudPush(delay) {
+    if (!isCloudConnected() || !cloudReady) return;
+    const hash = cloudDataHash();
+    if (cloudConfig.lastSyncedHash === hash) {
+      if (cloudStatus !== 'synced' && cloudStatus !== 'error') setCloudStatus('synced');
+      return;
+    }
+    const wait = typeof delay === 'number' ? delay : 500;
+    setCloudStatus('pending');
+    if (cloudPushTimer) window.clearTimeout(cloudPushTimer);
+    cloudPushTimer = window.setTimeout(() => {
+      cloudPushTimer = null;
+      pushCloud().catch(() => {});
+    }, wait);
+  }
+
+  async function pushCloud(options) {
+    const opts = options || {};
+    if (!isCloudConnected()) return false;
+    if (cloudPushTimer) {
+      window.clearTimeout(cloudPushTimer);
+      cloudPushTimer = null;
+    }
+    if (cloudPushing) {
+      cloudPushQueued = true;
+      return false;
+    }
+    const cfg = cloudConfig;
+    const hash = cloudDataHash();
+    if (!opts.force && cfg.lastSyncedHash === hash && cloudStatus === 'synced') return true;
+
+    cloudPushing = true;
+    cloudPushQueued = false;
+    setCloudStatus('syncing');
+    const snapshot = cloneState(state);
+    try {
+      const envelope = JSON.stringify(Core.buildCloudEnvelope(snapshot, new Date().toISOString()));
+      let retried = false;
+      while (true) {
+        const response = await cloudPutFile(cfg, envelope, cfg.sha, `sync: ${new Date().toISOString()}`);
+        if (cloudConfig !== cfg) return false;
+        if (response.status === 409 && !retried) {
+          retried = true;
+          const latest = await cloudGetFile(cfg);
+          if (cloudConfig !== cfg) return false;
+          cfg.sha = latest.exists ? latest.sha : null;
+          continue;
+        }
+        if (!response.ok) throw new Error(githubErrorMessage(response.status));
+        const json = await response.json().catch(() => null);
+        if (json && json.content && json.content.sha) cfg.sha = json.content.sha;
+        if (cloudConfig !== cfg) return false;
+        cfg.lastSyncedHash = hash;
+        cfg.lastSyncedAt = new Date().toISOString();
+        saveCloudConfig();
+        cloudError = '';
+        const changedWhilePushing = cloudDataHash() !== hash;
+        if (changedWhilePushing) {
+          setCloudStatus('pending');
+          cloudPushQueued = true;
+        } else {
+          setCloudStatus('synced');
+          markSyncedInFeedback();
+        }
+        return true;
+      }
+    } catch (error) {
+      if (cloudConfig === cfg) {
+        cloudError = error.message || '未知错误';
+        setCloudStatus('error');
+      }
+      return false;
+    } finally {
+      cloudPushing = false;
+      if (cloudPushQueued && isCloudConnected()) {
+        cloudPushQueued = false;
+        scheduleCloudPush(150);
+      }
+    }
+  }
+
+  async function initCloud() {
+    const cfg = loadCloudConfig();
+    if (!cfg) {
+      cloudConfig = null;
+      cloudReady = true;
+      setCloudStatus('disconnected');
+      return;
+    }
+    cloudConfig = cfg;
+    cloudReady = false;
+    cloudError = '';
+    setCloudStatus('connecting');
+    try {
+      const remote = await cloudGetFile(cfg);
+      if (cloudConfig !== cfg) return;
+      if (remote.exists) {
+        const parsed = Core.parseCloudText(remote.text);
+        if (!parsed.ok) throw new Error(`云端文件格式无法识别：${parsed.errors.join('；')}`);
+        cfg.sha = remote.sha;
+        const remoteHash = Core.cloudFingerprint(parsed.data);
+        const localHash = cloudDataHash();
+        const localClean = Boolean(cfg.lastSyncedHash) && localHash === cfg.lastSyncedHash;
+        const localEmpty = Core.isCloudDataEmpty(Core.cloudDataFromState(state));
+        if (localClean || localEmpty) {
+          const nextState = Core.applyCloudData(state, parsed.data);
+          if (Core.cloudFingerprint(Core.cloudDataFromState(nextState)) !== localHash) {
+            state = nextState;
+            persist({ skipCloud: true });
+            renderApp();
+            if (dom.cardDialog.open) renderCardList();
+          }
+          cfg.lastSyncedHash = remoteHash;
+          cfg.lastSyncedAt = new Date().toISOString();
+          saveCloudConfig();
+          cloudError = '';
+          cloudReady = true;
+          setCloudStatus('synced');
+        } else {
+          state = Core.mergeCloudData(state, parsed.data);
+          persist({ skipCloud: true });
+          renderApp();
+          if (dom.cardDialog.open) renderCardList();
+          cloudReady = true;
+          await pushCloud({ force: true });
+        }
+      } else {
+        cfg.sha = null;
+        saveCloudConfig();
+        cloudReady = true;
+        await pushCloud({ force: true });
+      }
+    } catch (error) {
+      if (cloudConfig === cfg) {
+        cloudError = error.message || '未知错误';
+        cloudReady = true;
+        setCloudStatus('error');
+      }
+    } finally {
+      cloudReady = true;
+      renderCloudUi();
+    }
+  }
+
+  async function handleCloudConnect() {
+    resetCloudMessage();
+    const repo = dom.cloudRepo.value.trim();
+    const path = dom.cloudPath.value.trim();
+    const token = dom.cloudToken.value.trim();
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+      showCloudMessage('仓库格式应为“用户名/仓库名”，例如 zjh392/words-reviewer-data。', 'error');
+      dom.cloudRepo.focus();
+      return;
+    }
+    if (!path || path.startsWith('/') || path.includes('..')) {
+      showCloudMessage('请填写云端文件路径，例如 state.json。', 'error');
+      dom.cloudPath.focus();
+      return;
+    }
+    if (!token) {
+      showCloudMessage('请粘贴 GitHub 令牌。', 'error');
+      dom.cloudToken.focus();
+      return;
+    }
+
+    cloudBusy = true;
+    cloudError = '';
+    setCloudStatus('connecting');
+    const candidate = { repo, path, token, sha: null, lastSyncedHash: null, lastSyncedAt: null };
+    try {
+      const remote = await cloudGetFile(candidate);
+      let nextState = state;
+      if (remote.exists) {
+        const parsed = Core.parseCloudText(remote.text);
+        if (!parsed.ok) throw new Error(`云端文件格式无法识别：${parsed.errors.join('；')}`);
+        candidate.sha = remote.sha;
+        nextState = Core.mergeCloudData(state, parsed.data);
+      }
+      cloudConfig = candidate;
+      saveCloudConfig();
+      state = nextState;
+      persist({ skipCloud: true });
+      renderApp();
+      if (dom.cardDialog.open) renderCardList();
+      cloudReady = true;
+      await pushCloud({ force: true });
+      if (cloudStatus === 'synced') showCloudMessage('已连接并同步到云端。', 'ok');
+      else showCloudMessage(`已连接，但首次同步失败：${cloudError}`, 'error');
+    } catch (error) {
+      if (cloudConfig === candidate) cloudConfig = null;
+      clearCloudConfigStorage();
+      cloudError = error.message || '连接失败';
+      cloudReady = true;
+      setCloudStatus('error');
+      showCloudMessage(`连接失败：${cloudError}`, 'error');
+    } finally {
+      cloudBusy = false;
+      renderCloudUi();
+    }
+  }
+
+  async function handleCloudManualSync() {
+    resetCloudMessage();
+    if (!isCloudConnected()) return;
+    cloudReady = true;
+    const ok = await pushCloud({ force: true });
+    if (ok) showCloudMessage('已同步到云端。', 'ok');
+    else showCloudMessage(`同步失败：${cloudError}`, 'error');
+  }
+
+  function handleCloudDisconnect() {
+    if (!cloudConfig) return;
+    const confirmed = window.confirm('断开云同步？本机已有的卡片和进度会保留，云端数据不会被删除。');
+    if (!confirmed) return;
+    if (cloudPushTimer) {
+      window.clearTimeout(cloudPushTimer);
+      cloudPushTimer = null;
+    }
+    cloudConfig = null;
+    cloudError = '';
+    cloudStatus = 'disconnected';
+    cloudBusy = false;
+    cloudReady = true;
+    clearCloudConfigStorage();
+    dom.cloudRepo.value = DEFAULT_CLOUD_REPO;
+    dom.cloudPath.value = DEFAULT_CLOUD_PATH;
+    dom.cloudToken.value = '';
+    dom.cloudToken.placeholder = '粘贴有 Contents 读写权限的令牌';
+    resetCloudMessage();
+    showCloudMessage('已断开云同步，本机进度保留。', 'neutral');
+    renderCloudUi();
   }
 
   /* ---------- Events ---------- */
@@ -1188,6 +1661,14 @@
 
     dom.backupExport.addEventListener('click', handleExportBackup);
     dom.backupFile.addEventListener('change', handleImportBackupFile);
+    dom.cloudConnect.addEventListener('click', handleCloudConnect);
+    dom.cloudSync.addEventListener('click', handleCloudManualSync);
+    dom.cloudDisconnect.addEventListener('click', handleCloudDisconnect);
+    window.addEventListener('online', () => {
+      if (isCloudConnected() && cloudReady && cloudConfig.lastSyncedHash !== cloudDataHash()) {
+        scheduleCloudPush(200);
+      }
+    });
     dom.toastUndo.addEventListener('click', undoToastAction);
     dom.btnTop.addEventListener('click', scrollToTop);
 
@@ -1219,6 +1700,7 @@
     wireEvents();
     renderApp();
     updateScrollUi();
+    initCloud().catch(() => {});
   }
 
   init();

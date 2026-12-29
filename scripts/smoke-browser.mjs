@@ -2034,6 +2034,228 @@ async function main() {
     });
 
 
+    await record('云同步（模拟 GitHub 私有仓库）：连接合并、自动保存新增词、启动拉取、失败提示与断开', async () => {
+      const waitUntil = async (fn, timeoutMs = 6000, interval = 100) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          const value = await fn();
+          if (value) return value;
+          await delay(interval);
+        }
+        return null;
+      };
+      const mockSource = `(() => {
+        const nativeFetch = window.fetch.bind(window);
+        const b64encode = (str) => btoa(unescape(encodeURIComponent(str)));
+        const b64decode = (str) => decodeURIComponent(escape(atob(String(str).replace(/\\s+/g, ''))));
+        window.fetch = async (input, init = {}) => {
+          const url = typeof input === 'string' ? input : (input && input.url) || '';
+          const matched = /^https:\\/\\/api\\.github\\.com\\/repos\\/mock\\/words-data\\/contents\\/state\\.json$/.exec(url);
+          if (!matched) return nativeFetch(input, init);
+          const headers = new Headers(init.headers || {});
+          if (headers.get('Authorization') !== 'Bearer test-token-123') {
+            return new Response(JSON.stringify({ message: 'Bad credentials' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+          }
+          const method = String(init.method || 'GET').toUpperCase();
+          if (method === 'GET') {
+            const raw = localStorage.getItem('__mockCloudFile');
+            if (!raw) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+            return new Response(JSON.stringify({ sha: 'sha-' + raw.length, content: b64encode(raw), encoding: 'base64' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+          if (method === 'PUT') {
+            const body = JSON.parse(init.body || '{}');
+            const raw = b64decode(body.content || '');
+            localStorage.setItem('__mockCloudFile', raw);
+            return new Response(JSON.stringify({ content: { sha: 'sha-' + raw.length }, commit: { sha: 'c1' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+          return new Response('{}', { status: 405 });
+        };
+      })();`;
+
+      const remoteInitial = {
+        schema: 'words-reviewer-cloud',
+        version: 1,
+        updatedAt: '2026-12-29T02:00:00.000Z',
+        data: {
+          proficient: { zebra: '2026-12-29T02:00:00.000Z' },
+          customCards: [{ id: 'c-remote-1', word: 'Nebula', zh: '星云', en: 'nebula cloud', createdAt: '2026-12-29T02:00:00.000Z' }],
+          importEdits: {},
+          deletedImported: [],
+        },
+      };
+      await run((json) => { window.localStorage.setItem('__mockCloudFile', json); return true; }, JSON.stringify(remoteInitial));
+      const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: mockSource });
+      await setViewport(1440, 1100);
+      await reload();
+
+      let snap = await pageSnapshot();
+      assert.deepEqual(parseCount(snap.activeText), { words: 748, sentences: 1626 });
+      assert.deepEqual(parseCount(snap.proficientText), { words: 1, sentences: 3 });
+      assert.equal((await storageState()).customCards.length, 1);
+
+      await click('#btn-backup');
+      const initialCloud = await run(() => ({
+        status: document.querySelector('#cloud-status').textContent,
+        repo: document.querySelector('#cloud-repo').value,
+        path: document.querySelector('#cloud-path').value,
+        tokenType: document.querySelector('#cloud-token').type,
+        connectHidden: document.querySelector('#cloud-connect').hidden,
+        syncHidden: document.querySelector('#cloud-sync').hidden,
+        disconnectHidden: document.querySelector('#cloud-disconnect').hidden,
+        messageText: document.querySelector('#cloud-message').textContent,
+      }));
+      assert.equal(initialCloud.status, '未连接');
+      assert.equal(initialCloud.repo, 'zjh392/words-reviewer-data');
+      assert.equal(initialCloud.path, 'state.json');
+      assert.equal(initialCloud.tokenType, 'password');
+      assert.equal(initialCloud.connectHidden, false);
+      assert.equal(initialCloud.syncHidden, true);
+      assert.equal(initialCloud.disconnectHidden, true);
+      assert.doesNotMatch(initialCloud.messageText, /test-token/);
+
+      await setField('#cloud-repo', 'mock/words-data');
+      await setField('#cloud-path', 'state.json');
+      await setField('#cloud-token', 'bad-token');
+      await click('#cloud-connect');
+      let connectError = await waitUntil(async () => {
+        const state = await run(() => ({
+          message: document.querySelector('#cloud-message').textContent,
+          hidden: document.querySelector('#cloud-message').hidden,
+          status: document.querySelector('#cloud-status').textContent,
+          config: window.localStorage.getItem('wordsReviewer.cloud.v1'),
+        }));
+        return !state.hidden && state.message.includes('连接失败') ? state : null;
+      });
+      assert.ok(connectError, '错误令牌应显示连接失败');
+      assert.match(connectError.message, /令牌无效/);
+      assert.equal(connectError.status, '同步失败');
+      assert.equal(connectError.config, null);
+      assert.equal(await evaluate('document.querySelector("#cloud-banner").hidden'), true);
+      assert.equal((await storageState()).customCards.length, 1);
+
+      await setField('#cloud-token', 'test-token-123');
+      await click('#cloud-connect');
+      const connected = await waitUntil(async () => {
+        const info = await run(() => ({
+          status: document.querySelector('#cloud-status').textContent,
+          message: document.querySelector('#cloud-message').textContent,
+          messageHidden: document.querySelector('#cloud-message').hidden,
+          messageOk: document.querySelector('#cloud-message').classList.contains('form-feedback'),
+          repoDisabled: document.querySelector('#cloud-repo').disabled,
+          repoValue: document.querySelector('#cloud-repo').value,
+          tokenValue: document.querySelector('#cloud-token').value,
+          connectHidden: document.querySelector('#cloud-connect').hidden,
+          syncHidden: document.querySelector('#cloud-sync').hidden,
+          disconnectHidden: document.querySelector('#cloud-disconnect').hidden,
+          config: window.localStorage.getItem('wordsReviewer.cloud.v1'),
+          remote: JSON.parse(window.localStorage.getItem('__mockCloudFile')),
+        }));
+        return !info.messageHidden && /^已同步/.test(info.status) && info.message.includes('已连接并同步') ? info : null;
+      }, 7000);
+      assert.ok(connected, '连接并同步应在超时前完成');
+      assert.equal(connected.messageOk, true);
+      assert.equal(connected.repoDisabled, true);
+      assert.equal(connected.repoValue, 'mock/words-data');
+      assert.equal(connected.tokenValue, '');
+      assert.equal(connected.connectHidden, true);
+      assert.equal(connected.syncHidden, false);
+      assert.equal(connected.disconnectHidden, false);
+      assert.ok(connected.config && JSON.parse(connected.config).repo === 'mock/words-data');
+      assert.ok(!connected.message.includes('test-token-123'));
+      assert.equal(connected.remote.schema, 'words-reviewer-cloud');
+      assert.deepEqual(connected.remote.data.customCards.map((card) => card.id).sort(), ['c-import-1', 'c-remote-1']);
+      assert.ok(connected.remote.data.proficient.aboard);
+      assert.ok(connected.remote.data.proficient.zebra);
+      assert.equal(Object.keys(connected.remote.data.importEdits).length, 1);
+      assert.equal(connected.remote.data.importEdits[editId].en, 'Backup restored sentence');
+
+      snap = await pageSnapshot();
+      // zebra is a dormant remote proficiency mark (no zebra group exists in the real snapshot)
+      assert.deepEqual(parseCount(snap.activeText), { words: 749, sentences: 1627 });
+      assert.deepEqual(parseCount(snap.proficientText), { words: 1, sentences: 3 });
+      const mergedStorage = await storageState();
+      assert.deepEqual(mergedStorage.customCards.map((card) => card.id).sort(), ['c-import-1', 'c-remote-1']);
+      assert.ok(mergedStorage.proficient.aboard && mergedStorage.proficient.zebra);
+      await click('#backup-dialog .dialog-foot [data-close-dialog]');
+      await delay(160);
+
+      await click('#fab-add');
+      await fillCardForm('Nimbus', '雨云', 'rain cloud');
+      await click('#card-submit');
+      const syncedAdd = await waitUntil(async () => {
+        const info = await run(() => ({
+          feedback: document.querySelector('#card-form-feedback-text').textContent,
+          remote: JSON.parse(window.localStorage.getItem('__mockCloudFile')),
+        }));
+        const hasWord = info.remote.data.customCards.some((card) => card.word === 'Nimbus');
+        return hasWord && info.feedback.includes('已同步云端') ? info : null;
+      }, 7000);
+      assert.ok(syncedAdd, '新增闪卡后应自动保存到云端并反馈已同步');
+      assert.equal(syncedAdd.feedback, '已加入「Nimbus」· 位于待复习 · 已同步云端');
+      const nimbusCard = syncedAdd.remote.data.customCards.find((card) => card.word === 'Nimbus');
+      assert.equal(nimbusCard.zh, '雨云');
+      assert.equal(nimbusCard.en, 'rain cloud');
+      assert.equal(syncedAdd.remote.data.customCards.length, 3);
+      snap = await pageSnapshot();
+      assert.deepEqual(parseCount(snap.activeText), { words: 750, sentences: 1628 });
+      assert.deepEqual(parseCount(snap.proficientText), { words: 1, sentences: 3 });
+      await click('#card-dialog .dialog-foot [data-close-dialog]');
+      await delay(160);
+
+      await run(() => {
+        const envelope = JSON.parse(window.localStorage.getItem('__mockCloudFile'));
+        envelope.updatedAt = '2026-12-29T03:00:00.000Z';
+        envelope.data.customCards.push({ id: 'c-other-device', word: 'Pulsar', zh: '脉冲星', en: 'pulsar', createdAt: '2026-12-29T03:00:00.000Z' });
+        window.localStorage.setItem('__mockCloudFile', JSON.stringify(envelope));
+        return true;
+      });
+      await reload();
+      const pulled = await waitUntil(async () => {
+        const stored = await storageState();
+        return stored && stored.customCards.some((card) => card.id === 'c-other-device') ? stored : null;
+      }, 6000);
+      assert.ok(pulled, '页面加载后应从云端拉取另一台设备新增的单词');
+      assert.equal(pulled.customCards.length, 4);
+      snap = await pageSnapshot();
+      assert.deepEqual(parseCount(snap.activeText), { words: 751, sentences: 1629 });
+      assert.deepEqual(parseCount(snap.proficientText), { words: 1, sentences: 3 });
+      assert.match(await evaluate('document.querySelector("#cloud-status").textContent'), /^已同步/);
+
+      await run(() => {
+        const cfg = JSON.parse(window.localStorage.getItem('wordsReviewer.cloud.v1'));
+        cfg.token = 'bad-token';
+        window.localStorage.setItem('wordsReviewer.cloud.v1', JSON.stringify(cfg));
+        return true;
+      });
+      await reload();
+      const failedStartup = await waitUntil(async () => {
+        const info = await run(() => ({
+          bannerHidden: document.querySelector('#cloud-banner').hidden,
+          bannerText: document.querySelector('#cloud-banner').textContent,
+          status: document.querySelector('#cloud-status').textContent,
+        }));
+        return !info.bannerHidden ? info : null;
+      }, 6000);
+      assert.ok(failedStartup, '启动同步失败应显示云同步提示条');
+      assert.match(failedStartup.bannerText, /云同步失败/);
+      assert.match(failedStartup.bannerText, /令牌无效/);
+      assert.equal(failedStartup.status, '同步失败');
+      snap = await pageSnapshot();
+      assert.deepEqual(parseCount(snap.activeText), { words: 751, sentences: 1629 });
+      assert.deepEqual(parseCount(snap.proficientText), { words: 1, sentences: 3 });
+      assert.equal((await storageState()).customCards.some((card) => card.id === 'c-other-device'), true);
+
+      await run(() => {
+        window.localStorage.removeItem('wordsReviewer.cloud.v1');
+        window.localStorage.removeItem('__mockCloudFile');
+        return true;
+      });
+      await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      await reload();
+      assert.equal(await evaluate('document.querySelector("#cloud-status").textContent'), '未连接');
+      assert.equal(await evaluate('document.querySelector("#cloud-banner").hidden'), true);
+    });
+
     // End-of-run global checks
     const badRequests = requests.filter((url) => /^https?:/i.test(url) || /^wss?:/i.test(url));
     await record('网络：全程无 http(s)/ws(s) 外部请求', async () => {

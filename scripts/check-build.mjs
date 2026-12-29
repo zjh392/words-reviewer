@@ -39,11 +39,12 @@ function main() {
     ['url(http', '存在外部 URL 资源'],
     ['src="http', '存在外部 src 引用'],
     ['href="http', '存在外部 href 引用'],
-    ['fetch(', '存在 fetch 网络请求'],
     ['XMLHttpRequest', '存在 XMLHttpRequest 网络请求'],
   ];
   for (const [needle, message] of forbidden) check(!html.includes(needle), message);
-  check(!/https?:\/\//i.test(html), '产物中出现 http(s) 地址');
+  const urls = [...new Set(html.match(/https?:\/\/[^\s"'`<>)]+/g) || [])];
+  const unexpectedUrls = urls.filter((url) => !url.startsWith('https://api.github.com'));
+  check(unexpectedUrls.length === 0, `产物中出现非 GitHub 云同步 API 的外部地址：${unexpectedUrls.join(', ')}`);
   check((html.match(/<script\b/g) || []).length === 3, '脚本标签数量异常（应为内嵌词库、核心逻辑、界面逻辑共 3 个）');
 
   const match = /<script id="embedded-library" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
