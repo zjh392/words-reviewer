@@ -4,11 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { buildLibrary } from './parse-notes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_VAULT = process.env.WORDS_REVIEWER_VAULT || 'D:\\Obisidian date\\note';
 
 function parseArgs(argv) {
   const options = {
-    vault: DEFAULT_VAULT,
+    vault: process.env.WORDS_REVIEWER_VAULT || '',
     out: path.join(ROOT, 'words-reviewer.html'),
     generatedAt: undefined,
   };
@@ -38,6 +37,9 @@ function readSource(relativePath) {
 }
 
 export function runBuild(options) {
+  if (!options.vault || !String(options.vault).trim()) {
+    throw new Error('缺少 --vault：请指定 Obsidian 库路径，例如 npm run build -- --vault "<你的 Obsidian 库路径>"（也可设置环境变量 WORDS_REVIEWER_VAULT）。');
+  }
   const { library, warnings } = buildLibrary(options.vault, {
     generatedAt: options.generatedAt,
     sourceLabel: path.basename(path.resolve(options.vault)),

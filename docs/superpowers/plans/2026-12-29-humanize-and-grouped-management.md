@@ -414,7 +414,7 @@ git commit -m "docs: update readme and rebuild notebook for humane UX release"
 - [ ] 合并并发布：确认工作区干净 → `git switch main` → `git merge --ff-only feature/words-reviewer` → `npm test && npm run check` → `gh repo create zjh392/words-reviewer --public --description "..." --source=. --remote=origin --push`（或先 `gh repo create` 再 `git push -u origin main`）。
 - [ ] 启用 Pages：`gh api -X POST repos/zjh392/words-reviewer/pages -f build_type=workflow`（已存在则 `PUT` 更新）；若 API 不支持 workflow 类型，回退为把 `_site/index.html` 推到 `gh-pages` 分支并用 API 设 Pages 源为 `gh-pages:/`。
 - [ ] 等待并验证：`gh run list --repo zjh392/words-reviewer --limit 5` / `gh run watch` 直到 Pages workflow 成功；请求 `https://zjh392.github.io/words-reviewer/` 返回 200，HTML 含“例句横线本”和内嵌词库统计；把实际 URL、仓库 URL、workflow 结果写入最终汇报。
-- [ ] 不强制推送、不提交凭据、不把 `D:\Obisidian date\note` 原文件加入仓库；隐私检查：仓库中不含绝对库路径、`.obsidian` 配置、浏览器进度数据。
+- [ ] 不强制推送、不提交凭据、不把本机 Obsidian 库原文件加入仓库；隐私检查：仓库中不含绝对库路径、`.obsidian` 配置、浏览器进度数据。
 
 ## 验收对照
 

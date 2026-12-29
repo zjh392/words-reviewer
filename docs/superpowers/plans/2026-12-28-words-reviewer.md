@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - 交付物必须是单一可用文件 `words-reviewer.html`；CSS、JS、词库全部内嵌；运行时零网络请求、零外部资源、零本地服务、零 Obsidian 依赖。
-- 解析只读 Obsidian；绝不改动 `D:\Obisidian date\note` 中文件。
+- 解析只读 Obsidian；绝不改动本机 Obsidian 库中文件。
 - `:::` 优先于 `::` 切分单行；多行标记为 `???`、`??`、`?`；行数不匹配的块整块跳过并告警，不做猜测配对。
 - 熟练状态是单词级；标熟练后该词全部内嵌例句与自制例句一起归档；可移回；操作可撤销。
 - 默认 `cover = "none"`、`showWord = false`、`tab = "active"`；偏好持久化；“显示单词”关闭时主视图任何地方（含 `aria-label`、空状态）不得出现单词文字。
@@ -325,7 +325,7 @@ Expected: FAIL（构建脚本/模板不存在）。
 
 - [ ] **Step 5: 实现 `scripts/build.mjs` 并跑构建测试**
 
-- 默认 `--vault` 为 `process.env.WORDS_REVIEWER_VAULT || 'D:\\Obisidian date\\note'`；默认 `--out` 为仓库根 `words-reviewer.html`。
+- `--vault` 必填（或由环境变量 `WORDS_REVIEWER_VAULT` 提供），脚本不硬编码本机路径；默认 `--out` 为仓库根 `words-reviewer.html`。（后续隐私修正：初版曾带本机默认路径，现已改为必填参数。）
 - 调用 `buildLibrary(vault, { generatedAt: arg || new Date().toISOString(), sourceLabel: path.basename(vault) })`。
 - 用函数式 `.replace('/*__STYLES__*/', () => css)` 等注入，避免 `$&` 被当作替换模式；`libraryJson = JSON.stringify(library).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')`。
 - 断言模板里的 4 个占位符都存在；写文件后打印统计。

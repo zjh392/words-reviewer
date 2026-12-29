@@ -51,7 +51,7 @@
 新增 `.github/workflows/pages.yml`：
 
 - 触发：`push` 到 `main`，以及 `workflow_dispatch`。
-- 权限：`contents: read`、`pages: write`、`id-token: write`；并发组 `pages`，不取消进行中的发布。
+- 权限：`contents: read`、`pages: write`、`id-token: write`；并发组 `pages`，取消同组进行中的旧发布（`cancel-in-progress: true`，与实施计划及 Pages 默认习惯一致）。
 - `build` 任务（ubuntu-latest）：`actions/checkout@v4` → `actions/setup-node@v4`（Node 24）→ `npm test` → `npm run check` → 生成 `_site/index.html`（复制已提交且校验通过的 `words-reviewer.html`，不重新导入本地 Obsidian 库）→ `actions/configure-pages@v5` → `actions/upload-pages-artifact@v3`（`path: _site`）。
 - `deploy` 任务：`actions/deploy-pages@v4`，environment `github-pages`，输出页面 URL。
 - 不添加任何密钥；不引用本地磁盘路径；不把 Obsidian 库或原始 `.md` 文件上传到仓库。
@@ -61,7 +61,7 @@
 ### 3.3 公开前的隐私检查
 
 - 内嵌词库只含文件名（作为单词）、清洗后的中英例句、统计与告警（相对文件名），不含完整库路径；`sourceLabel` 仅 `note`。
-- 仓库不提交 `D:\Obisidian date\note` 原文件、`.obsidian` 配置、浏览器本地进度或个人令牌。
+- 仓库不提交本机 Obsidian 库原文件、`.obsidian` 配置、浏览器本地进度或个人令牌。
 - 页面运行时不发送任何外部请求；GitHub Pages 只负责托管静态 HTML。
 
 ## 4. 非目标

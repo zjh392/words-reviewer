@@ -35,7 +35,7 @@
 ### 关键约束
 
 - 用户明确选择“单文本 HTML”，且导入后与 Obsidian 独立。
-- 当前 Obsidian 库路径为 `D:\Obisidian date\note`。
+- 当前 Obsidian 库位于本机（具体路径不入公开仓库；构建时通过 `--vault` 或 `WORDS_REVIEWER_VAULT` 提供）。
 - 现有数据存在空笔记、`<!--SR:...-->` 注释、句首语域标注、`SYN` 笔记、链接行、行数不匹配等脏数据，不能把错误配对展示给用户。
 
 ## 3. 方案选择

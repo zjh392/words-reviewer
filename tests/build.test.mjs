@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,4 +74,42 @@ test('build produces a single offline HTML with escaped embedded library and all
     assert.ok(html.includes(`id="${id}"`), `missing element id="${id}"`);
   }
   assert.equal((html.match(/<script\b/g) || []).length, 3, 'expected exactly embedded-library, core, and app scripts');
+});
+
+test('build refuses to run without --vault and never falls back to a hard-coded local path', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'words-reviewer-build-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const outHtml = path.join(tmp, 'should-not-exist.html');
+  const env = { ...process.env };
+  delete env.WORDS_REVIEWER_VAULT;
+
+  const result = spawnSync(process.execPath, [BUILD, '--out', outHtml], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env,
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /--vault/);
+  assert.equal(fs.existsSync(outHtml), false, 'no output should be written when --vault is missing');
+
+  const source = fs.readFileSync(BUILD, 'utf8');
+  const absoluteDrivePath = /['"`][A-Za-z]:\\/;
+  assert.equal(absoluteDrivePath.test(source), false, 'build script must not embed an absolute Windows path literal');
+});
+
+test('public docs and scripts do not contain personal absolute Windows paths', () => {
+  for (const rel of ['README.md', 'scripts/build.mjs']) {
+    const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.equal(/[A-Za-z]:\\[^\s`"']+/.test(text), false, `absolute Windows path leaked in ${rel}`);
+  }
+  const personalPath = /[A-Za-z]:\\(?:Users|Desktop|Documents|Downloads|OneDrive)[^\s`"']*/i;
+  const docs = [
+    ...fs.readdirSync(path.join(ROOT, 'docs', 'superpowers', 'specs')).map((name) => path.join('docs', 'superpowers', 'specs', name)),
+    ...fs.readdirSync(path.join(ROOT, 'docs', 'superpowers', 'plans')).map((name) => path.join('docs', 'superpowers', 'plans', name)),
+  ];
+  for (const rel of docs) {
+    const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.equal(personalPath.test(text), false, `personal absolute path leaked in ${rel}`);
+  }
 });

@@ -79,7 +79,7 @@
 
 ## 当前词库快照
 
-本仓库的 `words-reviewer.html` 已从 `D:\Obisidian date\note` 生成：
+本仓库的 `words-reviewer.html` 已从本机 Obsidian 库一次性导入生成（公开仓库不记录本机库路径）：
 
 - 扫描 `.md` 10969 篇，匹配 `tags: flashcards/English` 的笔记 7365 篇（正文为空 6574 篇，正文非空 791 篇）。
 - 导入 **748 个单词 / 1628 条例句**；跳过与提醒 **53 条**（无可导入例句 38、分隔符一侧为空 8、行数不匹配整块跳过 4、两侧语言无法判定 2、多分隔符 1）。
@@ -91,12 +91,13 @@
 只有想把 Obsidian 的新内容再导入一次时才需要 Node（建议 20+）。日常使用不需要。
 
 ```powershell
-cd D:\Desktop\words-reviewer
-node scripts/build.mjs --vault "D:\Obisidian date\note"
+cd <本项目目录>
+node scripts/build.mjs --vault "<你的 Obsidian 库路径>"
 # 或
-npm run build -- --vault "D:\Obisidian date\note"
+npm run build -- --vault "<你的 Obsidian 库路径>"
 ```
 
+- `--vault` 必填（也可以设置环境变量 `WORDS_REVIEWER_VAULT` 提供）；仓库脚本里不保存任何本机绝对路径。
 - 会覆盖本目录的 `words-reviewer.html`；**不会修改** Obsidian 库。
 - 生成后的 HTML 自带词库快照，可以单独复制到别处离线使用，不再依赖该库路径或 Obsidian。
 - 浏览器里已有的进度按单词/例句 ID 保留：同一 HTML 路径（或同一在线地址）下重新生成/发布后，原本的熟练标记、自制闪卡和编辑仍然生效；新词加入，已删除的导入例句保持隐藏。
@@ -112,7 +113,7 @@ npm run build -- --vault "D:\Obisidian date\note"
 ## 开发、校验与部署
 
 ```powershell
-npm test          # 解析器、状态核心、构建单测 35 项（Node 内置测试运行器，无第三方依赖）
+npm test          # 解析器、状态核心、构建单测 37 项（Node 内置测试运行器，无第三方依赖）
 npm run check     # 校验 words-reviewer.html 是离线单文件、词库样例与清洗结果正确
 npm run smoke     # 本机 Chrome/Edge 无头交互冒烟 35 项（可加 -- --screenshots <目录> 保存截图）
 ```
@@ -133,7 +134,7 @@ GitHub Pages 由 `.github/workflows/pages.yml` 发布：每次推送到 `main`�
 
 ## 已验证环境与行为
 
-- 生成/测试环境：Windows + Node 24；`npm test` 35/35、`npm run check` 通过。
+- 生成/测试环境：Windows + Node 24；`npm test` 37/37、`npm run check` 通过。
 - 浏览器实测：本机 Chrome 与 Edge 无头模式（桌面 `file://` 直接打开 `words-reviewer.html`）各完成同一套 35 项交互冒烟，全部通过；零控制台错误、零未捕获异常、零外部网络请求。
 - 截图检查：桌面 1440 初始/遮中文/遮英文/吸顶、管理弹窗分组展开与表单、导入报告、备份、手机 390 竖排/遮片/全屏弹窗、手机 360 大字号均通过人工查看。
 - 公开仓库与在线页面会包含已导入的单词与例句快照（不含 Obsidian 原始库路径、配置或你的浏览器进度）。若不想公开词库内容，请勿把本仓库或 Pages 页面设为公开。
