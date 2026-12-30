@@ -677,6 +677,103 @@ async function main() {
       await screenshot('desktop-uncovered-word.png');
     });
 
+    await record('点击被遮住的句卡临时显现，再次点击重新遮住；点可见侧不触发（桌面）', async () => {
+      await click('[data-cover-value="zh"]');
+      const zhPoint = await run(() => {
+        const row = document.querySelector('.sentence-row');
+        const rect = row.querySelector('.side-zh').getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 22) };
+      });
+      await clickAt(zhPoint.x, zhPoint.y);
+      const revealed = await run((x, y) => {
+        const rows = document.querySelectorAll('.sentence-row');
+        const row = rows[0];
+        const cell = row.querySelector('.side-zh');
+        const hit = document.elementFromPoint(x, y);
+        return {
+          cellRevealed: cell.classList.contains('is-revealed'),
+          rowRevealed: row.classList.contains('has-revealed'),
+          cellVisibility: getComputedStyle(cell).visibility,
+          textVisibility: getComputedStyle(cell.querySelector('.cell-text')).visibility,
+          ariaHidden: cell.getAttribute('aria-hidden'),
+          hitInsideCell: cell.contains(hit),
+          otherRevealed: rows[1].querySelector('.side-zh').classList.contains('is-revealed'),
+          rowZ: getComputedStyle(row).zIndex,
+          sheetPointerEvents: getComputedStyle(document.querySelector('#cover-sheet')).pointerEvents,
+          live: document.querySelector('#sr-status').textContent,
+        };
+      }, zhPoint.x, zhPoint.y);
+      assert.equal(revealed.cellRevealed, true);
+      assert.equal(revealed.rowRevealed, true);
+      assert.equal(revealed.cellVisibility, 'visible');
+      assert.equal(revealed.textVisibility, 'visible');
+      assert.equal(revealed.ariaHidden, null);
+      assert.equal(revealed.hitInsideCell, true, '显现的句卡应浮在遮纸之上可点击');
+      assert.equal(revealed.otherRevealed, false);
+      assert.ok(Number(revealed.rowZ) >= 6, `显现行 z-index=${revealed.rowZ}`);
+      assert.equal(revealed.sheetPointerEvents, 'none');
+      assert.match(revealed.live, /已临时显示/);
+      await screenshot('desktop-revealed-zh.png');
+
+      await clickAt(zhPoint.x, zhPoint.y);
+      const hiddenAgain = await run(() => {
+        const row = document.querySelector('.sentence-row');
+        const cell = row.querySelector('.side-zh');
+        return {
+          cellRevealed: cell.classList.contains('is-revealed'),
+          rowRevealed: row.classList.contains('has-revealed'),
+          cellVisibility: getComputedStyle(cell).visibility,
+          ariaHidden: cell.getAttribute('aria-hidden'),
+          live: document.querySelector('#sr-status').textContent,
+        };
+      });
+      assert.equal(hiddenAgain.cellRevealed, false);
+      assert.equal(hiddenAgain.rowRevealed, false);
+      assert.equal(hiddenAgain.cellVisibility, 'hidden');
+      assert.equal(hiddenAgain.ariaHidden, 'true');
+      assert.match(hiddenAgain.live, /已重新遮住/);
+
+      const enPoint = await run(() => {
+        const rect = document.querySelector('.sentence-row .side-en').getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 22) };
+      });
+      await clickAt(enPoint.x, enPoint.y);
+      assert.equal(await evaluate('document.querySelectorAll(".side-zh.is-revealed, .side-en.is-revealed").length'), 0, '点可见侧不应触发显现');
+
+      await click('[data-cover-value="en"]');
+      const enHiddenPoint = await run(() => {
+        const rect = document.querySelector('.sentence-row .side-en').getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 22) };
+      });
+      await clickAt(enHiddenPoint.x, enHiddenPoint.y);
+      const enRevealed = await run(() => {
+        const row = document.querySelector('.sentence-row');
+        const cell = row.querySelector('.side-en');
+        return {
+          revealed: cell.classList.contains('is-revealed'),
+          textVisibility: getComputedStyle(cell.querySelector('.cell-text')).visibility,
+          ariaHidden: cell.getAttribute('aria-hidden'),
+        };
+      });
+      assert.equal(enRevealed.revealed, true);
+      assert.equal(enRevealed.textVisibility, 'visible');
+      assert.equal(enRevealed.ariaHidden, null);
+      await clickAt(enHiddenPoint.x, enHiddenPoint.y);
+      const enHiddenAgain = await run(() => {
+        const cell = document.querySelector('.sentence-row .side-en');
+        return {
+          revealed: cell.classList.contains('is-revealed'),
+          visibility: getComputedStyle(cell).visibility,
+          ariaHidden: cell.getAttribute('aria-hidden'),
+        };
+      });
+      assert.equal(enHiddenAgain.revealed, false);
+      assert.equal(enHiddenAgain.visibility, 'hidden');
+      assert.equal(enHiddenAgain.ariaHidden, 'true');
+      await click('[data-cover-value="none"]');
+      assert.equal((await pageSnapshot()).cover, 'none');
+    });
+
     await record('熟练流转（显示单词）：标为熟练 → 熟练页签整组 → 移回待复习；页签播报与 ARIA', async () => {
       await click('#toggle-word');
       assert.match(await liveText(), /已显示单词/);
@@ -1838,14 +1935,16 @@ async function main() {
         const btn = document.querySelector('.group-action');
         const btnRect = btn.getBoundingClientRect();
         const hit = document.elementFromPoint(btnRect.left + btnRect.width / 2, btnRect.top + btnRect.height / 2);
+        const enRect = en.getBoundingClientRect();
         return {
           zhVisibility: getComputedStyle(zhText).visibility,
           enVisibility: getComputedStyle(enText).visibility,
           zhAria: zh.getAttribute('aria-hidden'),
           enAria: en.getAttribute('aria-hidden'),
           enBackground: enStyle.backgroundImage,
-          enHeight: en.getBoundingClientRect().height,
+          enHeight: enRect.height,
           zhHeight: zh.getBoundingClientRect().height,
+          enPoint: { x: enRect.left + enRect.width / 2, y: enRect.top + enRect.height / 2 },
           coverSheetDisplay: getComputedStyle(document.querySelector('#cover-sheet')).display,
           actionHit: hit ? hit.className : null,
           actionPoint: { x: btnRect.left + btnRect.width / 2, y: btnRect.top + btnRect.height / 2 },
@@ -1861,6 +1960,46 @@ async function main() {
       assert.equal(masked.coverSheetDisplay, 'none');
       assert.match(String(masked.actionHit), /group-action/);
       await screenshot('mobile-covered-en.png');
+
+      await clickAt(masked.enPoint.x, masked.enPoint.y);
+      const mobileRevealed = await run(() => {
+        const row = document.querySelector('.sentence-row');
+        const en = row.querySelector('.side-en');
+        const enText = en.querySelector('.cell-text');
+        return {
+          cellRevealed: en.classList.contains('is-revealed'),
+          rowRevealed: row.classList.contains('has-revealed'),
+          textVisibility: getComputedStyle(enText).visibility,
+          ariaHidden: en.getAttribute('aria-hidden'),
+          backgroundImage: getComputedStyle(en).backgroundImage,
+          live: document.querySelector('#sr-status').textContent,
+        };
+      });
+      assert.equal(mobileRevealed.cellRevealed, true);
+      assert.equal(mobileRevealed.rowRevealed, true);
+      assert.equal(mobileRevealed.textVisibility, 'visible');
+      assert.equal(mobileRevealed.ariaHidden, null);
+      assert.equal(mobileRevealed.backgroundImage, 'none');
+      assert.match(mobileRevealed.live, /已临时显示/);
+      await screenshot('mobile-revealed-en.png');
+
+      await clickAt(masked.enPoint.x, masked.enPoint.y);
+      const mobileHiddenAgain = await run(() => {
+        const row = document.querySelector('.sentence-row');
+        const en = row.querySelector('.side-en');
+        return {
+          cellRevealed: en.classList.contains('is-revealed'),
+          textVisibility: getComputedStyle(en.querySelector('.cell-text')).visibility,
+          ariaHidden: en.getAttribute('aria-hidden'),
+          backgroundImage: getComputedStyle(en).backgroundImage,
+          live: document.querySelector('#sr-status').textContent,
+        };
+      });
+      assert.equal(mobileHiddenAgain.cellRevealed, false);
+      assert.equal(mobileHiddenAgain.textVisibility, 'hidden');
+      assert.equal(mobileHiddenAgain.ariaHidden, 'true');
+      assert.notEqual(mobileHiddenAgain.backgroundImage, 'none');
+      assert.match(mobileHiddenAgain.live, /已重新遮住/);
 
       await clickAt(masked.actionPoint.x, masked.actionPoint.y);
       snap = await pageSnapshot();

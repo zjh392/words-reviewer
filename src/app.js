@@ -344,6 +344,25 @@
     };
   }
 
+  function bindCardReveal(row, hiddenCell, cover) {
+    row.addEventListener('click', (event) => {
+      const isDirect = event.target === hiddenCell || hiddenCell.contains(event.target);
+      if (!isDirect) {
+        if (window.matchMedia('(max-width: 720px)').matches) return;
+        const rect = row.getBoundingClientRect();
+        const middle = rect.left + rect.width / 2;
+        const inHiddenHalf = cover === 'zh' ? event.clientX < middle : event.clientX >= middle;
+        if (!inHiddenHalf) return;
+      }
+      const reveal = !hiddenCell.classList.contains('is-revealed');
+      hiddenCell.classList.toggle('is-revealed', reveal);
+      row.classList.toggle('has-revealed', reveal);
+      if (reveal) hiddenCell.removeAttribute('aria-hidden');
+      else hiddenCell.setAttribute('aria-hidden', 'true');
+      announce(reveal ? '已临时显示这一句被遮住的内容。' : '已重新遮住这一句。');
+    });
+  }
+
   function renderGroup(group, showWord, cover) {
     const groupEl = el('section', { class: 'word-group' });
 
@@ -374,7 +393,10 @@
         lang: 'en',
         'aria-hidden': cover === 'en' ? 'true' : null,
       }, el('span', { class: 'cell-text', text: sentence.en }));
-      groupEl.append(el('div', { class: 'sentence-row' }, zhCell, enCell));
+      const row = el('div', { class: 'sentence-row' }, zhCell, enCell);
+      if (cover === 'zh') bindCardReveal(row, zhCell, cover);
+      else if (cover === 'en') bindCardReveal(row, enCell, cover);
+      groupEl.append(row);
     }
     return groupEl;
   }
