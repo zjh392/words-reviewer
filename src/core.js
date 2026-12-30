@@ -428,6 +428,29 @@
     });
   }
 
+  function suggestWordGroups(groups, query, limit) {
+    const list = Array.isArray(groups) ? groups : [];
+    const needle = String(query ?? '').trim().toLowerCase();
+    if (!needle) return [];
+    const max = Number.isInteger(limit) && limit > 0 ? limit : 8;
+    const scored = [];
+    list.forEach((group, order) => {
+      const word = String(group && group.word != null ? group.word : '');
+      const lower = word.toLowerCase();
+      const index = lower.indexOf(needle);
+      if (index === -1) return;
+      const rank = lower === needle ? 0 : index === 0 ? 1 : 2;
+      scored.push({ group, word, lower, rank, order });
+    });
+    scored.sort((a, b) => (
+      a.rank - b.rank
+      || a.word.length - b.word.length
+      || (a.lower < b.lower ? -1 : a.lower > b.lower ? 1 : 0)
+      || a.order - b.order
+    ));
+    return scored.slice(0, max).map((entry) => entry.group);
+  }
+
   function fieldError(word, zh, en) {
     const missing = [];
     if (!word) missing.push('单词');
@@ -765,6 +788,7 @@
     normalizeForCompare,
     buildGroups,
     searchGroups,
+    suggestWordGroups,
     createCustomCard,
     updateCard,
     deleteCard,

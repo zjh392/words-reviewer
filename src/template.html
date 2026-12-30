@@ -115,9 +115,13 @@
           <span id="card-edit-badge" class="edit-badge" hidden></span>
         </div>
         <form id="card-form" novalidate>
-          <div class="field">
+          <div class="field word-field">
             <label for="card-word">单词</label>
-            <input id="card-word" name="word" type="text" autocomplete="off" spellcheck="false" placeholder="例如 abandon">
+            <div id="card-word-autocomplete" class="autocomplete">
+              <input id="card-word" name="word" type="text" autocomplete="off" spellcheck="false" placeholder="例如 abandon" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="card-word-suggestions">
+              <ul id="card-word-suggestions" class="word-suggestions" role="listbox" aria-label="已有单词建议" hidden></ul>
+            </div>
+            <p class="field-hint word-suggest-hint">输入字母会实时匹配已有单词；点选或按 ↓ 后回车可填入完整单词。</p>
           </div>
           <div class="field-grid">
             <div class="field">

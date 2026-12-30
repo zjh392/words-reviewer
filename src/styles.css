@@ -1220,6 +1220,79 @@ dialog.sheet-dialog::backdrop {
   margin-top: 12px;
 }
 
+.word-field .word-suggest-hint {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.autocomplete {
+  position: relative;
+}
+
+.word-suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 224px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: #fffdf8;
+  box-shadow:
+    0 16px 32px -16px rgba(54, 34, 14, 0.5),
+    0 3px 10px rgba(54, 34, 14, 0.12);
+}
+
+.word-suggestions[hidden] {
+  display: none;
+}
+
+.word-suggestion {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.word-suggestion:hover,
+.word-suggestion.is-active {
+  background: rgba(155, 61, 44, 0.1);
+}
+
+.suggestion-word {
+  min-width: 0;
+  font-family: var(--font-en);
+  font-size: 16px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.suggestion-word .suggestion-match {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: rgba(244, 204, 130, 0.62);
+  color: inherit;
+  font-weight: 700;
+}
+
+.suggestion-meta {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
 .field-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -2361,6 +2434,16 @@ dialog.sheet-dialog::backdrop {
 
   .field textarea {
     min-height: 84px;
+  }
+
+  .word-suggestion {
+    align-items: center;
+    min-height: 42px;
+    padding: 9px 10px;
+  }
+
+  .suggestion-word {
+    font-size: 16px;
   }
 
   .field-grid .field textarea {

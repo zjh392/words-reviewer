@@ -790,6 +790,29 @@ test('cloud helpers: fingerprint is key-order independent, ignores prefs, and em
   assert.equal(Core.isCloudDataEmpty(Core.cloudDataFromState(stateWith({ deletedImported: ['s:x'] }))), false);
 });
 
+test('suggestWordGroups ranks exact, prefix, then substring matches case-insensitively and applies limit', () => {
+  const groups = ['cabin', 'tab', 'abandoned', 'abandon', 'ability', 'ABSOLUTE', 'zebra'].map((word) => ({
+    word,
+    key: word.toLowerCase(),
+    sentences: [],
+  }));
+  assert.deepEqual(Core.suggestWordGroups(groups, ''), []);
+  assert.deepEqual(Core.suggestWordGroups(groups, '   '), []);
+  assert.deepEqual(Core.suggestWordGroups(groups, 'ab').map((g) => g.word), [
+    'abandon',
+    'ability',
+    'ABSOLUTE',
+    'abandoned',
+    'tab',
+    'cabin',
+  ]);
+  assert.deepEqual(Core.suggestWordGroups(groups, 'ABAN').map((g) => g.word), ['abandon', 'abandoned']);
+  assert.deepEqual(Core.suggestWordGroups(groups, 'ABANDON').map((g) => g.word), ['abandon', 'abandoned']);
+  assert.deepEqual(Core.suggestWordGroups(groups, 'ab', 3).map((g) => g.word), ['abandon', 'ability', 'ABSOLUTE']);
+  assert.deepEqual(Core.suggestWordGroups(groups, 'zzz'), []);
+  assert.deepEqual(Core.suggestWordGroups(null, 'ab'), []);
+});
+
 test('buildGroups dedupes a custom card that duplicates an embedded sentence after backup import', () => {
   const backup = {
     schema: 'words-reviewer-backup',

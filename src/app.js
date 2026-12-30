@@ -8,6 +8,7 @@
   const DEFAULT_CLOUD_PATH = 'state.json';
   const CLOUD_API = 'https://api.github.com';
   const MAX_UNDO_MS = 6000;
+  const MAX_WORD_SUGGESTIONS = 8;
   const CARD_UNDO_MS = 10000;
   const HIGHLIGHT_MS = 2200;
   const FONT_LEVELS = ['small', 'standard', 'large'];
@@ -53,6 +54,8 @@
     cardFormTitle: document.getElementById('card-form-title'),
     cardEditBadge: document.getElementById('card-edit-badge'),
     cardWord: document.getElementById('card-word'),
+    cardWordAutocomplete: document.getElementById('card-word-autocomplete'),
+    cardWordSuggestions: document.getElementById('card-word-suggestions'),
     cardZh: document.getElementById('card-zh'),
     cardEn: document.getElementById('card-en'),
     cardSubmit: document.getElementById('card-submit'),
@@ -112,6 +115,8 @@
   let jumpIndex = 0;
   let jumpBlurTimer = null;
   let scrollFrame = 0;
+  let wordSuggestions = [];
+  let activeWordSuggestion = -1;
   let cloudConfig = null;
   let cloudReady = false;
   let cloudStatus = 'disconnected';
@@ -609,6 +614,91 @@
 
   /* ---------- Card management ---------- */
 
+  function hideWordSuggestions() {
+    wordSuggestions = [];
+    activeWordSuggestion = -1;
+    dom.cardWordSuggestions.hidden = true;
+    dom.cardWordSuggestions.textContent = '';
+    dom.cardWord.setAttribute('aria-expanded', 'false');
+    dom.cardWord.removeAttribute('aria-activedescendant');
+  }
+
+  function appendHighlightedWord(target, word, needle) {
+    const lower = word.toLowerCase();
+    const start = needle ? lower.indexOf(needle) : -1;
+    if (start < 0) {
+      target.textContent = word;
+      return;
+    }
+    if (start > 0) target.append(document.createTextNode(word.slice(0, start)));
+    target.append(el('mark', {
+      class: 'suggestion-match',
+      text: word.slice(start, start + needle.length),
+    }));
+    const rest = word.slice(start + needle.length);
+    if (rest) target.append(document.createTextNode(rest));
+  }
+
+  function setActiveWordSuggestion(index) {
+    activeWordSuggestion = index;
+    const options = [...dom.cardWordSuggestions.children];
+    options.forEach((option, optionIndex) => {
+      const active = optionIndex === index;
+      option.classList.toggle('is-active', active);
+      option.setAttribute('aria-selected', String(active));
+      if (active) {
+        dom.cardWord.setAttribute('aria-activedescendant', option.id);
+        if (typeof option.scrollIntoView === 'function') option.scrollIntoView({ block: 'nearest' });
+      }
+    });
+    if (index < 0) dom.cardWord.removeAttribute('aria-activedescendant');
+  }
+
+  function renderWordSuggestions() {
+    const query = dom.cardWord.value;
+    const groups = Core.buildGroups(library, state).groups;
+    const matches = Core.suggestWordGroups(groups, query, MAX_WORD_SUGGESTIONS);
+    const needle = query.trim().toLowerCase();
+    wordSuggestions = matches;
+    activeWordSuggestion = -1;
+    dom.cardWordSuggestions.textContent = '';
+    dom.cardWord.removeAttribute('aria-activedescendant');
+    if (matches.length === 0) {
+      hideWordSuggestions();
+      return;
+    }
+    matches.forEach((group, index) => {
+      const wordEl = el('span', { class: 'suggestion-word' });
+      appendHighlightedWord(wordEl, group.word, needle);
+      const meta = [`${group.sentences.length} 句`];
+      if (group.sentences.some((sentence) => sentence.source === 'custom')) meta.push('含自制');
+      if (group.proficient) meta.push('熟练');
+      dom.cardWordSuggestions.append(el('li', {
+        id: `card-word-option-${index}`,
+        class: 'word-suggestion',
+        role: 'option',
+        'aria-selected': 'false',
+        'data-index': String(index),
+        onmousedown: (event) => event.preventDefault(),
+        onclick: () => selectWordSuggestion(index),
+      }, wordEl, el('span', { class: 'suggestion-meta', text: meta.join(' · ') })));
+    });
+    dom.cardWordSuggestions.hidden = false;
+    dom.cardWord.setAttribute('aria-expanded', 'true');
+  }
+
+  function selectWordSuggestion(index) {
+    const group = wordSuggestions[index];
+    if (!group) return;
+    dom.cardWord.value = group.word;
+    hideWordSuggestions();
+    dom.cardWord.focus();
+    try {
+      dom.cardWord.setSelectionRange(dom.cardWord.value.length, dom.cardWord.value.length);
+    } catch (error) { /* ignore */ }
+    announce(`已填入已有单词：${group.word}。`);
+  }
+
   function clearFormMessages() {
     dom.cardFormError.hidden = true;
     dom.cardFormError.textContent = '';
@@ -652,6 +742,7 @@
     dom.cardWord.value = '';
     dom.cardZh.value = '';
     dom.cardEn.value = '';
+    hideWordSuggestions();
   }
 
   function hideCardNotice() {
@@ -702,6 +793,7 @@
     resetEditingUI();
     clearCardFields();
     dom.cardWord.value = word;
+    hideWordSuggestions();
     setFormFeedback(`已为「${word}」预填单词，请填写中英文例句。`, null, true);
     renderCardList();
     dom.cardZh.focus();
@@ -718,6 +810,7 @@
     dom.cardWord.value = card.word;
     dom.cardZh.value = card.zh;
     dom.cardEn.value = card.en;
+    hideWordSuggestions();
     clearFormMessages();
     hideCardNotice();
     renderCardList();
@@ -882,6 +975,7 @@
 
   function handleCardSubmit(event) {
     event.preventDefault();
+    hideWordSuggestions();
     clearFormMessages();
     hideCardNotice();
     const ref = editingRef ? { ...editingRef } : null;
@@ -1652,6 +1746,44 @@
 
     dom.cardForm.addEventListener('submit', handleCardSubmit);
     dom.cardFormUndo.addEventListener('click', undoFormAction);
+    dom.cardWord.addEventListener('input', () => {
+      if (dom.cardWord.value.trim()) renderWordSuggestions();
+      else hideWordSuggestions();
+    });
+    dom.cardWord.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (event.key === 'ArrowDown' && wordSuggestions.length === 0 && dom.cardWord.value.trim()) {
+          renderWordSuggestions();
+        }
+        if (wordSuggestions.length === 0) return;
+        event.preventDefault();
+        if (event.key === 'ArrowDown') {
+          setActiveWordSuggestion(activeWordSuggestion < 0 ? 0 : Math.min(activeWordSuggestion + 1, wordSuggestions.length - 1));
+        } else {
+          setActiveWordSuggestion(activeWordSuggestion <= 0 ? wordSuggestions.length - 1 : activeWordSuggestion - 1);
+        }
+      } else if (event.key === 'Enter') {
+        if (!dom.cardWordSuggestions.hidden && activeWordSuggestion >= 0 && wordSuggestions[activeWordSuggestion]) {
+          event.preventDefault();
+          selectWordSuggestion(activeWordSuggestion);
+        }
+      } else if (event.key === 'Escape') {
+        if (!dom.cardWordSuggestions.hidden) {
+          event.preventDefault();
+          event.stopPropagation();
+          hideWordSuggestions();
+        }
+      } else if (event.key === 'Tab') {
+        hideWordSuggestions();
+      }
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (dom.cardWordSuggestions.hidden) return;
+      const target = event.target;
+      if (target instanceof Node && dom.cardWordAutocomplete.contains(target)) return;
+      hideWordSuggestions();
+    }, true);
     dom.cardCancelEdit.addEventListener('click', () => {
       resetEditingUI();
       clearCardFields();

@@ -1032,6 +1032,142 @@ async function main() {
       assert.equal((await pageSnapshot()).cardOpen, false);
     });
 
+    await record('新增单词自动补全：输入实时匹配已有单词、高亮、键盘/点选填入与关闭', async () => {
+      await click('#btn-create');
+      assert.equal(await evaluate('document.activeElement && document.activeElement.id'), 'card-word');
+      await setField('#card-word', 'ab');
+      const initial = await run(() => {
+        const input = document.querySelector('#card-word');
+        const list = document.querySelector('#card-word-suggestions');
+        const inputRect = input.getBoundingClientRect();
+        const listRect = list.getBoundingClientRect();
+        const options = [...list.querySelectorAll('.word-suggestion')];
+        return {
+          listHidden: list.hidden,
+          listDisplay: getComputedStyle(list).display,
+          expanded: input.getAttribute('aria-expanded'),
+          role: input.getAttribute('role'),
+          autocomplete: input.getAttribute('aria-autocomplete'),
+          controls: input.getAttribute('aria-controls'),
+          inputRect: { left: inputRect.left, right: inputRect.right, bottom: inputRect.bottom },
+          listRect: { left: listRect.left, right: listRect.right, top: listRect.top, width: listRect.width, height: listRect.height },
+          options: options.map((option) => ({
+            word: option.querySelector('.suggestion-word').textContent,
+            meta: option.querySelector('.suggestion-meta').textContent,
+            mark: option.querySelector('.suggestion-match')?.textContent || '',
+            id: option.id,
+            selected: option.getAttribute('aria-selected'),
+            height: option.getBoundingClientRect().height,
+          })),
+        };
+      });
+      assert.equal(initial.listHidden, false);
+      assert.notEqual(initial.listDisplay, 'none');
+      assert.equal(initial.expanded, 'true');
+      assert.equal(initial.role, 'combobox');
+      assert.equal(initial.autocomplete, 'list');
+      assert.equal(initial.controls, 'card-word-suggestions');
+      assert.ok(initial.options.length >= 1 && initial.options.length <= 8, `建议数量=${initial.options.length}`);
+      assert.ok(initial.options.every((option) => option.word.toLowerCase().includes('ab')));
+      assert.ok(initial.options[0].word.toLowerCase().startsWith('ab'));
+      assert.equal(initial.options[0].mark.toLowerCase(), 'ab');
+      assert.match(initial.options[0].meta, /句/);
+      assert.ok(initial.options.every((option) => option.selected === 'false'));
+      assert.ok(initial.options.every((option) => option.height >= 30));
+      assert.ok(Math.abs(initial.listRect.left - initial.inputRect.left) <= 1);
+      assert.ok(Math.abs(initial.listRect.width - (initial.inputRect.right - initial.inputRect.left)) <= 2);
+      assert.ok(initial.listRect.top >= initial.inputRect.bottom, '下拉框应位于输入框下方');
+      const clickedWord = initial.options[0].word;
+      const firstOptionPoint = await run(() => {
+        const rect = document.querySelector('.word-suggestion').getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      });
+      await clickAt(firstOptionPoint.x, firstOptionPoint.y);
+      let state = await run(() => ({
+        value: document.querySelector('#card-word').value,
+        listHidden: document.querySelector('#card-word-suggestions').hidden,
+        expanded: document.querySelector('#card-word').getAttribute('aria-expanded'),
+        activeId: document.activeElement && document.activeElement.id,
+        live: document.querySelector('#sr-status').textContent,
+      }));
+      assert.equal(state.value, clickedWord);
+      assert.equal(state.listHidden, true);
+      assert.equal(state.expanded, 'false');
+      assert.equal(state.activeId, 'card-word');
+      assert.match(state.live, /已填入已有单词/);
+      assert.ok(state.live.includes(clickedWord));
+
+      await setField('#card-word', 'ab');
+      const keyboardWords = await run(() => [...document.querySelectorAll('.word-suggestion .suggestion-word')].map((node) => node.textContent));
+      assert.ok(keyboardWords.length >= 2);
+      assert.equal(keyboardWords[0], clickedWord);
+      await pressKey('ArrowDown', 'ArrowDown', { vk: 40 });
+      let active = await run(() => {
+        const options = [...document.querySelectorAll('.word-suggestion')];
+        return {
+          activeIndex: options.findIndex((option) => option.classList.contains('is-active')),
+          selected: options.map((option) => option.getAttribute('aria-selected')),
+          activeDescendant: document.querySelector('#card-word').getAttribute('aria-activedescendant'),
+          value: document.querySelector('#card-word').value,
+        };
+      });
+      assert.equal(active.activeIndex, 0);
+      assert.equal(active.selected[0], 'true');
+      assert.equal(active.activeDescendant, 'card-word-option-0');
+      assert.equal(active.value, 'ab', '移动高亮不应改写输入');
+      await pressKey('ArrowDown', 'ArrowDown', { vk: 40 });
+      await pressKey('ArrowUp', 'ArrowUp', { vk: 38 });
+      active = await run(() => ({
+        activeIndex: [...document.querySelectorAll('.word-suggestion')].findIndex((option) => option.classList.contains('is-active')),
+        activeDescendant: document.querySelector('#card-word').getAttribute('aria-activedescendant'),
+      }));
+      assert.equal(active.activeIndex, 0);
+      assert.equal(active.activeDescendant, 'card-word-option-0');
+      await pressKey('Enter', 'Enter', { vk: 13 });
+      state = await run(() => ({
+        value: document.querySelector('#card-word').value,
+        listHidden: document.querySelector('#card-word-suggestions').hidden,
+        expanded: document.querySelector('#card-word').getAttribute('aria-expanded'),
+        cardOpen: document.querySelector('#card-dialog').open,
+      }));
+      assert.equal(state.value, keyboardWords[0]);
+      assert.equal(state.listHidden, true);
+      assert.equal(state.expanded, 'false');
+      assert.equal(state.cardOpen, true);
+
+      await setField('#card-word', 'ab');
+      assert.equal(await evaluate('document.querySelector("#card-word-suggestions").hidden'), false);
+      await pressKey('Escape', 'Escape', { vk: 27 });
+      state = await run(() => ({
+        value: document.querySelector('#card-word').value,
+        listHidden: document.querySelector('#card-word-suggestions').hidden,
+        cardOpen: document.querySelector('#card-dialog').open,
+      }));
+      assert.equal(state.value, 'ab');
+      assert.equal(state.listHidden, true);
+      assert.equal(state.cardOpen, true, 'Esc 先关闭下拉框，不应关闭闪卡弹窗');
+
+      await setField('#card-word', 'ab');
+      const titlePoint = await run(() => {
+        const rect = document.querySelector('#card-form-title').getBoundingClientRect();
+        return { x: rect.left + Math.min(rect.width / 2, 30), y: rect.top + rect.height / 2 };
+      });
+      await clickAt(titlePoint.x, titlePoint.y);
+      assert.equal(await evaluate('document.querySelector("#card-word-suggestions").hidden'), true, '点击外部应关闭下拉框');
+      assert.equal(await evaluate('document.querySelector("#card-dialog").open'), true);
+
+      await setField('#card-word', 'zzzz');
+      state = await run(() => ({
+        listHidden: document.querySelector('#card-word-suggestions').hidden,
+        expanded: document.querySelector('#card-word').getAttribute('aria-expanded'),
+      }));
+      assert.equal(state.listHidden, true);
+      assert.equal(state.expanded, 'false');
+      await click('#card-dialog [data-close-dialog]');
+      await delay(160);
+      assert.equal((await pageSnapshot()).cardOpen, false);
+    });
+
     await record('宽屏吸顶顶栏：滚动后仍可真实点击遮罩、截图、回到顶部', async () => {
       await run(() => { window.scrollTo(0, 0); return true; });
       await delay(150);
@@ -2090,6 +2226,46 @@ async function main() {
       assert.equal(matched.searchFont, '16px');
       assert.ok(matched.submitHeight >= 42, `submit height=${matched.submitHeight}`);
       assert.ok(matched.docScrollWidth <= 391);
+
+      await setField('#card-word', 'ab');
+      const mobileSuggest = await run(() => {
+        const list = document.querySelector('#card-word-suggestions');
+        const input = document.querySelector('#card-word');
+        const dialog = document.querySelector('#card-dialog');
+        const listRect = list.getBoundingClientRect();
+        const inputRect = input.getBoundingClientRect();
+        const dialogRect = dialog.getBoundingClientRect();
+        return {
+          hidden: list.hidden,
+          listRect: { left: listRect.left, right: listRect.right, top: listRect.top, bottom: listRect.bottom },
+          inputRect: { left: inputRect.left, right: inputRect.right, bottom: inputRect.bottom },
+          dialogRect: { left: dialogRect.left, right: dialogRect.right },
+          optionHeights: [...list.querySelectorAll('.word-suggestion')].map((option) => option.getBoundingClientRect().height),
+          docScrollWidth: document.documentElement.scrollWidth,
+          firstWord: list.querySelector('.suggestion-word')?.textContent || '',
+        };
+      });
+      assert.equal(mobileSuggest.hidden, false);
+      assert.ok(mobileSuggest.listRect.left >= mobileSuggest.dialogRect.left - 1);
+      assert.ok(mobileSuggest.listRect.right <= mobileSuggest.dialogRect.right + 1);
+      assert.ok(Math.abs(mobileSuggest.listRect.left - mobileSuggest.inputRect.left) <= 1);
+      assert.ok(Math.abs(mobileSuggest.listRect.right - mobileSuggest.inputRect.right) <= 1);
+      assert.ok(mobileSuggest.listRect.top >= mobileSuggest.inputRect.bottom);
+      assert.ok(mobileSuggest.optionHeights.length >= 1);
+      assert.ok(mobileSuggest.optionHeights.every((height) => height >= 42), JSON.stringify(mobileSuggest.optionHeights));
+      assert.ok(mobileSuggest.docScrollWidth <= 391);
+      const mobileOptionPoint = await run(() => {
+        const rect = document.querySelector('.word-suggestion').getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      });
+      await clickAt(mobileOptionPoint.x, mobileOptionPoint.y);
+      const mobilePicked = await run(() => ({
+        value: document.querySelector('#card-word').value,
+        hidden: document.querySelector('#card-word-suggestions').hidden,
+      }));
+      assert.equal(mobilePicked.value, mobileSuggest.firstWord);
+      assert.equal(mobilePicked.hidden, true);
+
       await click('#card-search-clear');
       await click('#card-dialog .icon-btn[data-close-dialog]');
       await delay(180);
